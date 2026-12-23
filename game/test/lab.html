@@ -1,0 +1,9 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#000}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three'; import { U, Post, Ribbons, PAL } from '/src/gfx.js'; import { Dancers, SASH } from '/src/dancer.js'; import { Mask } from '/src/mask.js'; import { World } from '/src/world.js'; import { Fx } from '/src/fx.js'; import { BOSSES, ATTACKS } from '/src/charts.js'; import { ST } from '/src/sim.js';
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: false }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.autoClear = false; r.setSize(innerWidth, innerHeight); const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, .1, 200), post = new Post(r); post.size(innerWidth, innerHeight);
+const rb = new Ribbons(), w = new World(sc), d = new Dancers(sc, rb), fx = new Fx(sc); sc.add(rb.group); let m;
+window.lab = { THREE, U, cam, post, w, fx, ST, SASH, ATTACKS, boss(id) { if (m) m.dispose(); m = new Mask(sc, rb, id); this.m = m; }, shot(o) { const { bodies, boss, frames = 60, camP, look, fov = 32 } = o; cam.fov = fov; cam.position.set(...camP); cam.lookAt(...look); cam.updateProjectionMatrix(); U.uCenter.value.set(0, 0, 0); for (let i = 0; i < frames; i++) { U.uTime.value += 1 / 60; const bt = (o.bt || 0) + i / 36; if (m && boss) m.update(boss, 1 / 60, bt); d.begin(); for (const b of bodies) d.draw({ beat: bt, key: b.x, phase: i * .25, ...b }); d.end(); rb.step(1 / 60, 3); w.update(1 / 60, bt); fx.update(1 / 60, cam); } rb.write(cam); post.render(sc, cam); } };
+window.ready = 1;
+</script>

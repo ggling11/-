@@ -1,0 +1,13 @@
+{
+  "name": "last-night-me",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node test/serve.mjs",
+    "balance": "node test/balance.mjs",
+    "test": "node test/all.mjs"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}

@@ -1,0 +1,11 @@
+// 소리 검사: 실제 합성 코드를 오프라인으로 구워 음량을 잰다 (무음, 찢어짐, 층마다 커지는지).  node test/sound.mjs
+import { open } from './shots.mjs'; const { p, errors, close } = await open(5351, { width: 320, height: 180 }, 1);
+const r = await p.evaluate(async () => {
+  const { Audio } = await import('./src/audio.js'), SR = 22050, keep = window.AudioContext;
+  const bake = async (sec, fn) => { let c; window.AudioContext = function () { c = new OfflineAudioContext(2, SR * sec, SR); return c; }; const a = new Audio(); a.start(); const tick = {}; for (let k = 1; k < sec * 60 - 2; k++) c.suspend(k / 60).then(() => { fn(a, k); c.resume(); }); const b = await c.startRendering(), d = b.getChannelData(0), e = b.getChannelData(1); let pk = 0, sq = 0, bad = 0; for (let i = 0; i < d.length; i++) { const v = Math.max(Math.abs(d[i]), Math.abs(e[i])); if (!(v < 9)) bad++; pk = Math.max(pk, v); sq += d[i] * d[i]; } return { pk: +pk.toFixed(3), db: +(10 * Math.log10(sq / d.length + 1e-12)).toFixed(1), bad }; };
+  const out = {}; const J = [];
+  for (const [id, beat] of [['chatter', 36], ['drunk', 40], ['lion', 34], ['empty', 32]]) for (const L of [0, 1, 2, 3, 5]) J.push(bake(8, (a, k) => a.seq(id, k, beat, L, true)).then(v => out[`장단 ${id} ${L}층`] = v));
+  for (const [n, o] of [['whoosh'], ['dash'], ['stance'], ['wind', {}], ['impact', {}], ['recv', { exact: true }], ['clink'], ['hap'], ['perfect'], ['saved'], ['dead'], ['tear'], ['rewind', { d: 1.2 }], ['crack'], ['break'], ['night'], ['ui'], ['ok'], ['burn', { n: 2 }], ['cheer'], ['rooster'], ['note', { n: 2 }]]) J.push(bake(2, (a, k) => k === 3 && a.play(n, o || {})).then(v => out['소리 ' + n] = v));
+  J.push(bake(3, (a, k) => { a.seq('lion', k, 34, 5, true); if (k % 40 === 5) { a.play('impact', {}); a.play('recv', { exact: true }); a.play('perfect'); a.play('cheer'); a.play('crack'); } }).then(v => out['한꺼번에'] = v)); await Promise.all(J); window.AudioContext = keep; return out;
+});
+let bad = 0; for (const k of Object.keys(r).sort()) { const v = r[k], ok = v.pk > .008 && v.pk <= 1.0 && !v.bad; if (!ok) bad++; console.log(ok ? '통과' : '실패', k.padEnd(18), '최대', v.pk, '평균', v.db + 'dB'); } console.log(errors.length ? errors : '', bad ? `문제 ${bad}건` : '모두 통과'); await close(); process.exit(bad ? 1 : 0);

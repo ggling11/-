@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>어젯밤의 나</title>
+<meta name="claude:search" content="어젯밤의 나(The Me Who Died Last Night)는 브라우저에서 하는 쿼터뷰 보스 액션 게임이다. 죽으면 밤이 되감기고, 죽은 내가 다음 밤의 짝이 되어 똑같이 움직인다. 어제의 내가 받으면 오늘의 내가 반대편을 친다. 탈춤, 목판화, 종이 인형 풍 3D 툰 그림. 키보드와 게임패드로 혼자 또는 둘이 하고, 구경하기 모드가 있다. Time-loop parry boss action game with Korean mask dance art.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=East+Sea+Dokdo&family=Gowun+Batang:wght@400;700&family=Song+Myung&display=swap" rel="stylesheet">
+<style>
+:root { color-scheme: dark; --paper: #efe4cb; --ink: #0d0b14; --red: #e4432b; --gold: #ffc23d; --shade: #a98bff; --dim: #b9ad99; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--paper); font: 17px/1.6 "Gowun Batang", "Nanum Myeongjo", "AppleMyungjo", serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.layer { position: fixed; inset: 0; pointer-events: none; }
+.layer > * { pointer-events: auto; }
+.shadow { text-shadow: 0 0 2px var(--ink), 0 1px 3px var(--ink), 0 2px 12px rgba(13, 11, 20, .9); }
+
+/* 싸움 화면 */
+#hud { font-size: 16px; }
+#boss { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); text-align: center; }
+#boss b { font: 400 25px/1.1 "Song Myung", serif; display: block; margin-bottom: 7px; }
+#pips { display: flex; gap: 5px; justify-content: center; flex-wrap: wrap; max-width: 440px; }
+#pips i { width: 12px; height: 12px; transform: rotate(45deg); background: rgba(13, 11, 20, .72); box-shadow: 0 0 0 1.5px var(--paper); transition: background .2s, box-shadow .2s; }
+#pips i.on { background: var(--gold); box-shadow: 0 0 0 1.5px var(--ink), 0 0 10px rgba(255, 194, 61, .8); }
+#pips i.was { background: rgba(255, 194, 61, .26); }
+#nightbox { position: absolute; top: 18px; left: 22px; }
+#nightbox b { font: 400 25px/1.1 "Song Myung", serif; display: block; }
+#sheets { display: flex; gap: 3px; margin-top: 8px; }
+#sheets i { width: 9px; height: 14px; background: var(--paper); clip-path: polygon(0 0, 100% 6%, 92% 100%, 6% 94%); }
+#sheets i.used { opacity: .22; }
+#songs { position: absolute; top: 18px; right: 22px; text-align: right; color: var(--dim); font-size: 15px; line-height: 1.45; }
+#scroll { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(940px, 94vw); height: 66px; }
+#hint, #narr, #talk .line, #cards span, #name p { word-break: keep-all; }
+#hint { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: 92vw; text-align: center; font-size: 19px; opacity: 0; transition: opacity .3s; }
+#hint.on { opacity: 1; }
+kbd { font: 700 .86em/1 "Gowun Batang", serif; background: var(--paper); color: var(--ink); padding: .2em .5em .22em; border-radius: 3px; margin: 0 .12em; text-shadow: none; white-space: nowrap; }
+#stamp { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+#stamp div { font: 400 clamp(64px, 13vmin, 150px)/.95 "East Sea Dokdo", "Song Myung", serif; text-align: center; opacity: 0; }
+#stamp small { display: block; font: 400 21px/1.5 "Gowun Batang", serif; margin-top: 8px; }
+@keyframes stamp { 0% { opacity: 0; transform: scale(1.5) rotate(-3deg); } 14% { opacity: 1; transform: scale(1) rotate(-3deg); } 72% { opacity: 1; transform: scale(1.02) rotate(-3deg); } 100% { opacity: 0; transform: scale(1.04) rotate(-3deg); } }
+@keyframes fadeio { 0%, 100% { opacity: 0; } 18%, 78% { opacity: 1; } }
+.gold { color: var(--gold); } .red { color: #ff6a4c; }
+#floats span { position: absolute; font: 400 38px/1 "East Sea Dokdo", "Song Myung", serif; white-space: nowrap; animation: flt .95s cubic-bezier(.1, .8, .3, 1) forwards; pointer-events: none; }
+#floats span.sm { font: 700 17px/1 "Gowun Batang", serif; }
+@keyframes flt { 0% { opacity: 0; transform: translate(-50%, 10px) scale(1.35); } 16% { opacity: 1; transform: translate(-50%, -8px) scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -42px); } }
+.bar { position: fixed; left: 0; right: 0; height: 0; background: var(--ink); transition: height .45s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
+.bar.t { top: 0; } .bar.b { bottom: 0; } .cine .bar { height: 9vh; }
+
+/* 첫 화면 */
+#title { position: absolute; left: clamp(20px, 6.5vw, 110px); top: 50%; transform: translateY(-50%); width: min(440px, 88vw); }
+#title h1 { font: 400 clamp(60px, 9.4vw, 122px)/.94 "East Sea Dokdo", "Song Myung", serif; margin: 0 0 14px; font-weight: 400; }
+#title::before { content: ""; position: fixed; z-index: -1; left: -30vw; top: -100vh; width: 92vw; height: 300vh; background: linear-gradient(90deg, rgba(13,11,20,.86) 42%, rgba(13,11,20,.55) 68%, rgba(13,11,20,0)); pointer-events: none; }
+#title p { word-break: keep-all; margin: 0 0 24px; font-size: 19px; line-height: 1.6; max-width: 23em; }
+.menu { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.menu button { display: flex; align-items: baseline; gap: 12px; min-height: 46px; padding: 6px 16px 6px 0; font-size: 22px; text-align: left; opacity: .74; transition: opacity .12s, padding .15s; }
+.menu button::before { content: ""; width: 0; height: 13px; background: var(--red); clip-path: polygon(0 0, 100% 50%, 0 100%); transition: width .15s; align-self: center; flex: none; }
+.menu button.sel { opacity: 1; padding-left: 4px; } .menu button.sel::before { width: 13px; }
+.menu button small { font-size: 15px; color: var(--dim); }
+.menu button:focus { outline: none; } .menu button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.opts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 18px; font-size: 15px; color: var(--dim); }
+.opts button { min-height: 40px; } .opts button b { color: var(--paper); font-weight: 700; }
+#keys { margin-top: 14px; font-size: 15px; color: var(--dim); line-height: 2; }
+
+/* 글 상자 */
+#talk { position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); width: min(720px, 92vw); min-height: 128px; padding: 20px 28px 22px; background: rgba(13, 11, 20, .88); clip-path: polygon(0 5px, 34% 0, 71% 4px, 100% 0, 99.4% 52%, 100% 96%, 60% 100%, 22% 97%, 0 100%, .5% 40%); }
+#talk .who { color: var(--gold); font-size: 16px; } #talk .line { font-size: 21px; line-height: 1.6; min-height: 1.6em; }
+#talk .menu { margin-top: 8px; } #talk .menu button { font-size: 19px; min-height: 44px; }
+#next { position: absolute; right: 26px; bottom: 14px; font-size: 14px; color: var(--dim); }
+#cards { position: absolute; left: 50%; bottom: 6vh; transform: translateX(-50%); width: min(980px, 94vw); }
+#cards h2 { font: 400 27px/1.3 "Song Myung", serif; text-align: center; margin: 0 0 14px; }
+#cards .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+#cards button { display: block; text-align: left; background: #e9ddc2; color: #221a22; padding: 18px 20px 20px; min-height: 190px; clip-path: polygon(0 1.5%, 48% 0, 100% 2%, 98.8% 50%, 100% 98%, 40% 100%, 0 98%, 1% 60%); transition: transform .15s, background .15s; user-select: none; }
+#cards button.sel { transform: translateY(-10px); background: #fff6df; }
+#cards b { display: block; font: 400 30px/1.1 "Song Myung", serif; margin-bottom: 8px; } #cards em { font-style: normal; display: block; font-size: 15px; line-height: 1.55; color: #6b4a3a; margin-top: 12px; } #cards span { font-size: 17px; line-height: 1.55; display: block; }
+#narr { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(780px, 90vw); text-align: center; font: 400 clamp(24px, 3.4vw, 38px)/1.6 "Song Myung", serif; opacity: 0; transition: opacity .6s; pointer-events: none; }
+#narr.on { opacity: 1; } #narr.low { top: auto; bottom: 8vh; transform: translateX(-50%); }
+#name { position: absolute; left: 7vw; bottom: 15vh; opacity: 0; transition: opacity .35s; pointer-events: none; } #name.on { opacity: 1; }
+#name h2 { font: 400 clamp(68px, 12vw, 150px)/.92 "East Sea Dokdo", "Song Myung", serif; margin: 0; } #name p { margin: 6px 0 0 -12px; padding: 4px 14px 5px 12px; font-size: 20px; width: max-content; max-width: 84vw; background: rgba(13, 11, 20, .66); }
+#pause { position: absolute; inset: 0; background: rgba(13, 11, 20, .80); display: grid; place-items: center; } #pause > div { width: min(420px, 88vw); } #pause h2 { font: 400 38px/1.2 "Song Myung", serif; margin: 0 0 10px; }
+#credits { position: absolute; right: 6vw; top: 0; bottom: 0; width: min(430px, 60vw); overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 80%, transparent); } #roll { position: absolute; left: 0; right: 0; top: 100%; font-size: 18px; line-height: 1.6; } #roll h3 { font: 400 25px/1.4 "Song Myung", serif; margin: 28px 0 8px; } #roll div { margin-bottom: 3px; } #roll .gold { font-weight: 700; }
+#watch { position: absolute; left: 50%; top: 82px; transform: translateX(-50%); width: max-content; max-width: min(720px, 92vw); text-align: center; font-size: 19px; line-height: 1.5; padding: 6px 20px 7px; background: rgba(13, 11, 20, .72); word-break: keep-all; }
+.watching #next { display: none; } .watching #songs { top: 74px; } #leave { position: absolute; right: 16px; top: 16px; min-height: 44px; padding: 8px 16px; background: rgba(13, 11, 20, .74); font-size: 16px; }
+#load { position: fixed; inset: 0; display: grid; place-items: center; background: var(--ink); font: 400 24px/1.6 "Song Myung", serif; text-align: center; padding: 24px; transition: opacity .6s; } #load.off { opacity: 0; pointer-events: none; }
+@media (max-width: 760px) {
+  #title { top: auto; bottom: 20px; transform: none; } #title p { font-size: 16px; margin-bottom: 12px; } #title h1 { margin-bottom: 6px; } .menu button { min-height: 44px; font-size: 20px; } #keys { display: none; }
+  #boss { top: 58px; } #pips { max-width: 74vw; } #songs { display: none; } #cards .row { grid-template-columns: 1fr; gap: 8px; } #cards button { min-height: 0; padding: 12px 18px 14px; } #cards em { margin-top: 6px; } #cards b { font-size: 24px; } #hint { font-size: 16px; } #watch { top: auto; bottom: 92px; font-size: 17px; } #scroll { height: 54px; } #talk .line { font-size: 18px; } #credits { width: 78vw; right: 11vw; }
+}
+@media (max-height: 560px) { #scroll { height: 46px; bottom: 8px; } #hint { bottom: 60px; font-size: 17px; } #watch { top: 74px; font-size: 16px; padding: 3px 16px 4px; } #talk { bottom: 3vh; min-height: 104px; padding: 14px 24px 16px; } #talk .line { font-size: 19px; } #cards button { min-height: 0; padding: 12px 16px; } #cards b { font-size: 23px; } #cards span { font-size: 15px; } #cards em { margin-top: 5px; font-size: 14px; } #cards h2 { font-size: 21px; margin-bottom: 8px; } #title p { display: none; } #title h1 { font-size: 58px; } #keys { display: none; } .menu button { min-height: 40px; font-size: 18px; } }
+@media (prefers-reduced-motion: reduce) { #stamp div { animation-name: fadeio !important; } #floats span { animation-name: fadeio !important; } }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="view" aria-label="어젯밤의 나 게임 화면"></canvas>
+<div class="bar t"></div><div class="bar b"></div>
+<div id="hud" class="layer shadow" hidden>
+  <div id="nightbox"><b></b><div id="sheets" aria-label="남은 종이"></div></div>
+  <div id="boss"><b></b><div id="pips"></div></div>
+  <div id="songs"></div>
+  <canvas id="scroll" aria-label="이 밤의 장단"></canvas>
+  <div id="hint"></div>
+</div>
+<div id="floats" class="layer shadow"></div>
+<div id="ui" class="layer shadow">
+  <div id="stamp"><div></div></div>
+  <div id="narr"></div>
+  <div id="name"><h2></h2><p></p></div>
+  <div id="title" hidden>
+    <h1>어젯밤의&nbsp;나</h1>
+    <p>한 번 죽으면, 죽은 내가 다음 밤의 짝이 된다. 어제의 내가 받으면 오늘의 내가 친다.</p>
+    <div class="menu"></div>
+    <div class="opts"></div>
+    <div id="keys"></div>
+  </div>
+  <div id="talk" hidden><div class="who"></div><div class="line"></div><div class="menu"></div><div id="next"></div></div>
+  <div id="cards" hidden><h2></h2><div class="row"></div></div>
+  <div id="credits" hidden><div id="roll"></div></div>
+  <div id="watch" hidden></div>
+  <button id="leave" hidden>그만 보기</button>
+  <div id="pause" hidden><div><h2>쉬는 참</h2><div class="menu"></div><div class="opts"></div></div></div>
+</div>
+<div id="load">횃불을 켜는 중</div>
+<script type="module" src="./src/main.js"></script>
+<script>
+// 그림 엔진을 못 불러오면 말없이 멈춰 있지 않게
+setTimeout(() => { if (!window.__game) document.querySelector('#load').textContent = '불러오지 못했다. 인터넷 연결을 확인하고 새로고침해 주세요.'; }, 20000);
+addEventListener('pointerdown', () => window.focus());
+</script>
+</body>
+</html>
