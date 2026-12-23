@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>KNELL 종이 우는 밤</title>
+<meta name="claude:search" content="KNELL(넬)은 고딕풍 기사단을 지휘하는 한국어 인디 게임이다. 열한 명의 기사 가운데 숨은 흡혈귀 혈족 둘을, 출정에서 돌아올 때 울리는 종소리와 밤사이 사건으로 추리해 심판한다. 전투는 한 명이 받고 다른 한 명이 베는 타이밍 액션이며 두 엄지로 조작한다. 스테인드글라스 장미창이 화면이 되는 어두운 금빛 화풍의 추리 로그라이크, 인랑(마피아) 게임과 리듬 액션의 결합이다.">
+<meta name="theme-color" content="#08070b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@400;600;800&family=Song+Myung&family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/knell.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 표지 -->
+  <section id="title" class="screen">
+    <div class="title-rose" id="titleRose" aria-hidden="true"></div>
+    <div class="title-copy">
+      <p class="eyebrow">열한 기사 · 그중 둘은 사람이 아니다</p>
+      <h1 class="logo">KNELL</h1>
+      <p class="logo-sub">종이 우는 밤</p>
+    </div>
+    <div class="title-actions">
+      <button class="btn btn-primary" id="btnStart">밤을 시작한다</button>
+      <button class="btn" id="btnContinue" hidden>이어서 한다</button>
+      <div class="title-row">
+        <button class="btn btn-quiet" id="btnRules">규칙</button>
+        <button class="btn btn-quiet" id="btnAssist" aria-pressed="false">종지기의 귀 꺼짐</button>
+        <button class="btn btn-quiet" id="btnSound" aria-pressed="true">소리 켜짐</button>
+      </div>
+      <p class="title-note">한 명이 받고, 한 명이 벤다. 등을 맡긴 그 기사는 사람인가.</p>
+    </div>
+  </section>
+
+  <!-- 장미창: 저녁기도(출정)와 새벽기도(심판) -->
+  <section id="hub" class="screen" hidden>
+    <header class="topbar">
+      <div class="nights" id="nights" aria-label="밤의 진행"></div>
+      <div class="gate" id="gate" title="성문의 봉인"></div>
+      <div class="topbar-btns">
+        <button class="icon-btn" id="btnLedger" aria-label="장부">장부</button>
+        <button class="icon-btn" id="btnRoster" aria-label="명부">명부</button>
+        <button class="icon-btn" id="btnMenu" aria-label="차림">≡</button>
+      </div>
+    </header>
+    <div class="rose-wrap"><div id="hubRose" class="rose-box"></div></div>
+    <div class="panel" id="panel"></div>
+  </section>
+
+  <!-- 끝기도: 성문 앞 전투 -->
+  <section id="battle" class="screen" hidden>
+    <canvas id="arena"></canvas>
+    <div class="battle-banner" id="battleBanner" hidden></div>
+    <button class="icon-btn battle-pause" id="btnPause" aria-label="멈춤">Ⅱ</button>
+    <div class="battle-result" id="battleResult" hidden></div>
+  </section>
+
+  <!-- 장면: 서막, 종, 밤사이, 심판, 월식, 결말 -->
+  <section id="scene" class="screen" hidden>
+    <div class="scene-body" id="sceneBody"></div>
+    <div class="scene-foot" id="sceneFoot"></div>
+  </section>
+
+  <!-- 아래에서 올라오는 종이: 장부, 명부, 규칙, 심판대 -->
+  <div class="sheet-back" id="sheetBack" hidden>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true">
+      <header class="sheet-head"><h2 id="sheetTitle"></h2><button class="icon-btn" id="sheetClose" aria-label="닫기">닫기</button></header>
+      <div class="sheet-body" id="sheetBody"></div>
+    </div>
+  </div>
+
+  <canvas id="fx" aria-hidden="true"></canvas>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
