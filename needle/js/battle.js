@@ -38,11 +38,12 @@
 
   /* ---------- 화면용 상태 ---------- */
   function mirror() {
-    d = { hand: s.hand, hour: s.hour, rot: s.rot, graspAt: s.graspAt, graspClosed: false, marks: [], snag: null, active: null, units: {}, glow: 0, tint: 0, hourSpent: !!s.hourSpent };
+    // 이어 하기로 전투 중간에서 시작할 수도 있어서, 엔진 상태를 그대로 옮긴다
+    d = { hand: s.hand, hour: s.hour, rot: s.rot, graspAt: s.graspAt, graspClosed: !!s.graspClosed, marks: s.marks.map((m) => ({ slot: m.slot, kind: m.kind, t0: now - 1000 })), snag: s.snag, active: null, units: {}, glow: 0, tint: s.graspClosed ? 0.35 : 0, hourSpent: !!s.hourSpent };
     s.units.forEach((u, i) => {
       d.units[u.id] = {
         id: u.id, side: u.side, kind: u.kind, name: u.name, kin: u.kin, pos: u.pos, a: u.pos, off: 0, lx: 0, ly: 0,
-        hp: u.hp, max: u.max, alive: u.alive, stun: 0, ward: !!u.ward, cd: 0, intent: u.intent,
+        hp: u.hp, max: u.max, alive: u.alive, stun: u.stun || 0, ward: !!u.ward, cd: u.cd || 0, intent: u.intent,
         scale: 1, pulse: 0, flash: 0, jit: 0, born: now + T(120 + i * 70), dead: 0, grow: 1,
       };
     });
