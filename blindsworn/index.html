@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>맹목 BLINDSWORN</title>
+<meta name="claude:search" content="맹목 BLINDSWORN, 눈을 감아 진실을 읽고 뜨면서 베는 1인칭 결투 액션 게임. 열두 자리의 기사와 한 명씩 마주 앉아, 뜬 눈에는 거짓말이, 감은 눈에는 붉은 실과 진짜 말이 보인다. 어두운 고딕 일러스트, 시계 모양의 자리 고르기, 결말 세 가지. 보스 러시, 패링, 인디 액션, 한 손가락 조작.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#060406">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=East+Sea+Dokdo&family=Gowun+Batang:wght@400;700&family=Song+Myung&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas><canvas id="fx"></canvas></div>
+<p id="load">눈을 뜨는 중</p>
+
+<section id="title" hidden>
+  <div class="band"><h1><span class="lie">맹목</span><span class="truth" aria-hidden="true">눈을 떠</span></h1><p><span class="lie">그들은 모두 내려다보고 있다</span><span class="truth" aria-hidden="true">너만, 감고 있다</span></p></div>
+  <div class="foot"><button id="go" class="main">시작</button><button id="anew" hidden>처음부터</button></div>
+</section>
+
+<section id="hub" hidden>
+  <p id="hubLine"></p>
+  <div id="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="33"/><circle cx="50" cy="50" r="49.4"/><g id="hand"><path d="M50 36 V19"/><path d="M48.6 21.5 L50 18 L51.4 21.5"/></g></svg></div>
+  <div id="panel"><p id="pTitle"></p><h2 id="pName"></h2><p id="pRumor" class="lie"></p><p id="pTruth" class="truth" aria-hidden="true"></p><p id="pState"></p><div class="row"><button id="sit" class="main">마주 앉는다</button><button id="nightBtn" aria-pressed="false">눈을 감는다</button></div></div>
+  <ol id="night" aria-label="그날 밤"></ol>
+</section>
+
+<div id="oathCard" hidden></div>
+<div id="say" hidden><b id="who"></b><p id="lie"></p><p id="truth"></p></div>
+<div id="hint" class="hint" hidden></div>
+<div id="narr" hidden><p id="narrLie"></p><p id="narrTruth"></p></div>
+<div id="choice" hidden><div><b id="chCut">긋는다</b><span>벤다. 눈을 얻는다</span></div><div><b id="chHear">누르고 있는다</b><span>듣는다. 그날 밤을 얻는다</span></div></div>
+
+<section id="dead" hidden><p id="deadLine">불이 꺼졌다.</p><button id="again" class="main">다시 불을 켠다</button><button id="flee">자리로 돌아간다</button></section>
+<section id="end" hidden><p>결말</p><h2 id="endT"></h2><p id="endS"></p><p id="endN"></p><button id="endB" class="main">자리로 돌아간다</button></section>
+
+<button id="gear" aria-label="멈춤과 설정" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+<section id="pause" role="dialog" aria-label="멈춤" hidden><div class="box">
+  <h2>숨을 고른다</h2>
+  <div class="diff"><button data-diff="story">이야기</button><button data-diff="normal">기본</button><button data-diff="blind">맹목</button></div><p id="diffNote"></p>
+  <div class="opt"><button id="sSound">소리</button><button id="sVib">진동</button><button id="sCalm">섬광 줄이기</button></div>
+  <dl><dt>누르고 있기</dt><dd>눈을 감는다. 시간이 느려지고 칼의 길이 보인다 <kbd>스페이스</kbd></dd><dt>긋기</dt><dd>실이 오는 쪽으로. 눈을 뜨며 벤다 <kbd>방향키</kbd></dd><dt>듣기</dt><dd>말하는 동안 눈을 감고 있으면 진짜 말이 들린다. 셋을 다 들으면 입을 연다</dd></dl>
+  <button id="resume" class="main">계속한다</button><button id="leave" hidden>자리로 돌아간다</button>
+</div></section>
+<section id="ask" role="dialog" hidden><div class="box"><p id="askQ"></p><button id="askY">지운다</button><button id="askN" class="main">그만둔다</button></div></section>
+
+<script src="js/assets.js"></script>
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/gl.js"></script>
+<script src="js/input.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/duel.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

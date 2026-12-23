@@ -1,0 +1,6 @@
+// 열한 결투를 봇으로 돌려 본다: 이길 수 있는가, 얼마나 걸리는가, 듣는 길이 열리는가
+import { open, here } from './lib.mjs'; import path from 'path';
+const ids = ['cedric', 'berka', 'sibyl', 'konrad', 'eleonore', 'lisette', 'joachim', 'laszlo', 'grete', 'nebel', 'lucia'], opt = { sd: +(process.argv[2] || .045), miss: +(process.argv[3] || .03), diff: process.argv[4] || 'normal' }; let bad = 0;
+const work = async list => { const g = await open({ manual: true }); await g.p.addScriptTag({ path: path.join(here, 'bot.js') }); const rows = []; for (const id of list) for (let i = 0; i < 8; i++) rows.push(await g.p.evaluate(([id, o]) => window.runBot(id, o), [id, opt])); await g.b.close(); if (g.errors.length) { bad++; console.log('오류', g.errors); } return rows; };
+const all = (await Promise.all([ids.slice(0, 4), ids.slice(4, 8), ids.slice(8)].map(work))).flat(); const avg = k => id => { const r = all.filter(x => x.id === id); return +(r.reduce((a, x) => a + x[k], 0) / r.length).toFixed(1); };
+console.table(Object.fromEntries(ids.map(id => [id, Object.fromEntries(['sec', 'phrases', 'opens', 'hits', 'deaths', 'gae', 'heard'].map(k => [k, avg(k)(id)]))]))); if (all.some(r => r.mode !== 'final')) { bad++; console.log('끝나지 않은 결투가 있다'); } process.exit(bad ? 1 : 0);
