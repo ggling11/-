@@ -5,7 +5,7 @@ export class Input {
   constructor() {
     this.down = new Set(); this.edge = [{}, {}]; this.nav = {}; this.duo = false; this.dev = 'key'; this.fast = false; this.any = false; this.padPrev = [];
     addEventListener('keydown', e => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return; if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault(); if (e.repeat) return; this.dev = 'key'; this.down.add(e.code); this.any = true;
+      if (e.metaKey || e.ctrlKey || e.altKey) return; if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault(); if (e.repeat) return; this.dev = 'key'; this.down.add(e.code); this.any = true; if (MOVE[0][e.code]) this.hand = 'wasd'; else if (MOVE[1][e.code]) this.hand = 'arrow';
       for (const s of [0, 1]) { const a = ACT[s][e.code]; if (a) this.edge[this.duo ? s : 0][a] = true; }
       const n = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', KeyF: 'ok', KeyK: 'ok', Escape: 'esc', KeyR: 'fold', KeyM: 'mute', KeyP: 'esc' }[e.code]; if (n) this.nav[n] = true;
     });
@@ -30,5 +30,5 @@ export class Input {
   }
   clear() { this.edge = [{}, {}]; }
   endFrame() { this.nav = {}; this.any = false; this.blur = false; }
-  label(a) { const p = this.dev === 'pad'; const K = { strike: p ? 'X' : this.duo ? 'F · K' : 'K', recv: p ? 'B' : this.duo ? 'G · L' : 'L', dash: p ? 'A' : this.duo ? 'Space · J' : 'Space', fast: p ? 'RT' : 'Tab', fold: p ? 'Back' : 'R' }, W = { strike: ' 치기', recv: ' 받기', dash: ' 회피', fast: '', fold: '' }; return `<kbd>${K[a]}</kbd>${W[a]}`; }
+  label(a) { const p = this.dev === 'pad', ar = this.hand === 'arrow'; if (a === 'move') return p ? '왼쪽 스틱' : '<kbd>WASD</kbd> 또는 <kbd>화살표</kbd>'; const K = { strike: p ? 'X' : this.duo ? 'F · K' : ar ? 'F' : 'K', recv: p ? 'B' : this.duo ? 'G · L' : ar ? 'G' : 'L', dash: p ? 'A' : this.duo ? 'Space · J' : 'Space', fast: p ? 'RT' : 'Tab', fold: p ? 'Back' : 'R' }, W = { strike: ' 치기', recv: ' 받기', dash: ' 회피', fast: '', fold: '' }; return `<kbd>${K[a]}</kbd>${W[a]}`; }
 }

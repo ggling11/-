@@ -29,7 +29,7 @@ const run = ({ duo, b, skill, N }) => {
 if (!isMainThread && workerData?.balance) parentPort.on('message', j => parentPort.postMessage({ k: j.k, ...run(j) }));
 else if (import.meta.url === `file://${process.argv[1]}`) {
   const N = +process.argv[2] || 40, jobs = [];
-  for (const duo of [false, true]) for (let b = 0; b < BOSSES.length; b++) for (const skill of [0.4, 0.65, 0.85, 1]) jobs.push({ k: jobs.length, duo, b, skill, N });
+  for (const duo of [false, true]) for (let b = 0; b < BOSSES.length; b++) for (const skill of [0.2, 0.4, 0.65, 0.85, 1]) jobs.push({ k: jobs.length, duo, b, skill, N });
   const res = [], q = [...jobs].reverse();
   await Promise.all(Array.from({ length: Math.min(os.availableParallelism(), 8) }, () => new Promise((ok, no) => {
     const w = new Worker(new URL(import.meta.url), { workerData: { balance: true } });

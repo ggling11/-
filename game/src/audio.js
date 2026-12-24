@@ -66,6 +66,7 @@ export class Audio {
       case 'break': this.osc('sine', 120, 24, t, 1.8, 1, S); this.hiss('highpass', 1200, .5, t, .9, .5, S, 260); this.jing(t, 2.6, S, 5); for (let i = 0; i < 6; i++) this.kk(t + i * .07, 2 - i * .2, S); break;
       case 'night': this.jing(t, 1.1, S, 3.4); this.buk(t, .9, S); break;
       case 'ui': this.jang(t, .8, true, S); break;
+      case 'cue': this.osc('triangle', o.n ? 980 : 735, o.n ? 900 : 690, t, .06, .20, S); this.hiss('bandpass', 2400, 2, t, .03, .16, S); break;     // 딱, 딱, (쿵)
       case 'ok': this.buk(t, .8, S); this.jang(t + .06, .7, true, S); break;
       case 'burn': this.hiss('bandpass', 900, .7, t, .9, .22, S, 2600); this.gayageum(t + .05, deg(o.n || 0), 1.1, S); break;
       case 'cheer': for (let i = 0; i < 5; i++) { const f = 220 + Math.random() * 260; this.osc('sawtooth', f, f * 1.25, t + Math.random() * .08, .34, .07 * v, this.rev, .06); } this.hiss('bandpass', 1100, .6, t, .55, .34 * v, S, 1500); break;

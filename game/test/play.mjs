@@ -17,7 +17,7 @@ async function fire({ p, adv, shot, until }, y, pick) {
   if (y === 0) { await adv(.6); await shot('cards'); } await click(p, '#cards button', y % 3); await adv(1.2); if (y === 0) await shot('burn'); await until(14, `g.mode==='meet'`, '다음 마당으로 못 감'); await adv(3); await shot(`meet${y + 1}`);
 }
 async function run(c, end, duo) {
-  const { p, adv, shot, until } = c; await hands(p, .86, duo); await click(p, '#title .menu button', duo ? 1 : 0); await adv(2.2); await shot('intro'); await until(30, `g.mode==='fight'`, '시작이 안 됨');
+  const { p, adv, shot, until } = c; await hands(p, .86, duo); await click(p, '#title .menu button', duo ? 1 : 0); await adv(2.2); await shot('intro'); await until(30, `g.mode==='fight'`, '시작이 안 됨'); if (!duo) { await adv(1); await p.evaluate(() => { __game.in.nav.fold = true; __game.tickFrame(1 / 60); }); await adv(2); } await until(60, `!g.tut&&g.mode==='fight'`, '첫 마당이 안 옴');
   for (let y = 0; y < 3; y++) { await adv(6); if (duo || y) await shot(`fight${y}`); await toFire(c, y); await fire(c, y, end); await until(12, `g.mode==='fight'`, '마당 시작이 안 됨'); }
   await adv(9); await shot('fight3'); await until(500, `g.mode==='alone'`, '큰마당을 못 깸'); await adv(1.6); await shot('alone'); await until(30, `g.stage.finale`, '마지막 받기로 못 감'); await hands(p, 1, duo); await adv(4.6); await shot('last'); await until(200, `g.finalOver==='won'`, '마지막 합이 안 됨'); await adv(.2); await shot('lasthap'); await adv(2.4); await shot('partner'); await until(10, `g.mode==='pair'`, '결말로 못 감'); await adv(2); await shot('pair');
   for (let i = 0; i < 12 && await p.evaluate(() => document.querySelectorAll('#talk .menu button').length < 2); i++) { await ok(p); await adv(.5); } await shot('choice'); await click(p, '#talk .menu button', end);

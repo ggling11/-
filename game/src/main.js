@@ -9,20 +9,23 @@ import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { UI, $, nth, count } from './ui.js';
 import { Bot } from './bot.js';
-import { Stage, ST, attackParts, GRACE } from './sim.js';
+import { Stage, ST, HARD, attackParts, inPart, wrap } from './sim.js';
+import { LESSONS, lessonStage, ripe } from './lesson.js';
 import { BOSSES, ATTACKS } from './charts.js';
-import { INTRO, YARD, FACE, FIRE, SONGS, songFor, lastWords, LAST, WATCH, many } from './story.js';
+import { INTRO, YARD, FACE, FIRE, SONGS, songFor, lastWords, LAST, WATCH, LEARN, many } from './story.js';
 
 const STEP = 1 / 60, KEY = 'last-night-me.v1', RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lerp = (a, b, k) => a + (b - a) * k, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = u => u * u * (3 - 2 * u);
 const alerp = (a, b, k) => a + (((b - a + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI) * k;
+
+const WATCHERS = [[.2, 122], [.4, 148], [.4, 138], [.3, 20]];      // 구경하기 봇 [실력, 씨앗]: test/watchseed.mjs로 고른다
 
 class Game {
   constructor() {
     const r = this.r = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: false, powerPreference: 'high-performance' }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.autoClear = false; r.setClearColor('#0d0b14');
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(32, 1, .1, 220); this.post = new Post(r); this.rb = new Ribbons(110); this.scene.add(this.rb.group); this.world = new World(this.scene); this.dan = new Dancers(this.scene, this.rb); this.fx = new Fx(this.scene); this.world.bonfire(false); this.world.granny(null);
     this.audio = new Audio(); this.in = new Input(); this.ui = new UI(this.in); this.views = new Map(); this.V = new THREE.Vector3();
-    this.set = { sound: true, shake: !RM, flash: !RM, slow: false }; this.save = {}; try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); this.save = s.save || {}; Object.assign(this.set, s.set || {}); } catch { /* 저장소가 막혀 있으면 그냥 한 판만 */ }
+    this.set = { sound: true, shake: !RM, flash: !RM, slow: false, ring: true }; this.save = {}; try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); this.save = s.save || {}; Object.assign(this.set, s.set || {}); } catch { /* 저장소가 막혀 있으면 그냥 한 판만 */ }
     this.c = { px: 0, py: 3, pz: 12, lx: 0, ly: 2, lz: 0, fov: 32, roll: 0 }; this.punch = 0; this.shake = 0; this.stop = 0; this.slow = 1; this.slowT = 0; this.acc = 0; this.beatT = 0; this.list = []; this.mode = 'none'; this.inv = 0; this.fade = 1; this.fadeTo = 0; this.dim = 0;
     addEventListener('resize', () => this.resize()); this.resize(); $('#leave').onclick = () => this.title();
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'fight' && !this.watch) this.pause(true); });
@@ -39,46 +42,65 @@ class Game {
 
   // ── 첫 화면 ──
   title() {
-    document.body.classList.remove('watching'); this.run(null); this.watch = false; this.paused = false; this.ui.show('pause', false); this.ui.show('hud', false); this.ui.show('watch', false); this.ui.show('leave', false); this.ui.show('talk', false); this.ui.show('cards', false); this.ui.show('credits', false); this.ui.cine(false); this.ui.narr(''); this.ui.name(); this.clearFight(); this.world.bonfire(false); this.world.granny(null); this.world.dawn = 0; U.uMem.value = 0; this.mode = 'title'; this.fade = Math.max(this.fade, .6); this.fadeTo = 0; this.in.duo = false; this.stage = null; this.dim = 0; this.world.torchK = 1;
+    document.body.classList.remove('watching'); this.run(null); this.watch = false; this.paused = false; this.ui.show('pause', false); this.ui.show('hud', false); this.ui.show('watch', false); this.ui.show('leave', false); this.ui.show('talk', false); this.ui.show('cards', false); this.ui.show('credits', false); this.endLesson(); this.ui.cine(false); this.ui.narr(''); this.ui.name(); this.clearFight(); this.world.bonfire(false); this.world.granny(null); this.world.dawn = 0; U.uMem.value = 0; this.mode = 'title'; this.fade = Math.max(this.fade, .6); this.fadeTo = 0; this.in.duo = false; this.stage = null; this.dim = 0; this.world.torchK = 1;
     this.setBoss(this.save.deep ? 'lion' : 'empty'); this.mask.setCracks(this.save.deep ? .4 : .32); this.views.clear();
     const s = this.save, items = []; if (s.yard > 0 && s.yard < 4) items.push({ t: '이어서 추기', s: `${BOSSES[s.yard].sub} · ${BOSSES[s.yard].name}`, f: () => this.start({ resume: true }) });
-    items.push({ t: '혼자 추기', s: '어젯밤의 나와', f: () => this.start({}) }, { t: '둘이 추기', s: '한 키보드, 또는 게임패드', f: () => this.start({ duo: true }) }, { t: '구경하기', s: '손대지 않아도 흘러간다', f: () => this.startWatch() }); if (s.deep) items.push({ t: '깊은 밤', s: '종이는 줄고 발은 빨라진다', f: () => this.start({ deep: true }) });
+    items.push({ t: '혼자 추기', s: '어젯밤의 나와', f: () => this.start({}) }, { t: '둘이 추기', s: '한 키보드, 또는 게임패드', f: () => this.start({ duo: true }) }, { t: '구경하기', s: '손대지 않아도 흘러간다', f: () => this.startWatch() }, { t: '배우기', s: '받기, 치기, 구하기를 천천히', f: () => { this.audio.start(); this.in.duo = false; this.run(this.learn(true)); } }); if (s.deep) items.push({ t: '깊은 밤', s: '판정이 빡빡하고 한 대면 죽는다', f: () => this.start({ deep: true }) });
     this.ui.setMenu($('#title .menu'), items, i => { this.audio.start(); this.ui.show('title', false); items[i].f(); }); this.drawOpts($('#title .opts')); this.ui.show('title', true);
-    const coarse = matchMedia('(pointer: coarse)').matches; $('#keys').innerHTML = coarse ? '키보드나 게임패드를 이으면 직접 출 수 있다.' : '혼자: <kbd>WASD</kbd> 또는 <kbd>화살표</kbd> 걸음, <kbd>K</kbd> 치기, <kbd>L</kbd> 받기, <kbd>Space</kbd> 회피';
+    const coarse = matchMedia('(pointer: coarse)').matches; $('#keys').innerHTML = coarse ? '키보드나 게임패드를 이으면 직접 출 수 있다.' : '<kbd>WASD</kbd> 걸음 + <kbd>K</kbd> 치기 <kbd>L</kbd> 받기, 또는<br><kbd>화살표</kbd> 걸음 + <kbd>F</kbd> 치기 <kbd>G</kbd> 받기. <kbd>Space</kbd> 비켜서기';
   }
-  drawOpts(el) { const S = this.set, yn = v => v ? '켬' : '끔'; this.ui.opts(el, [{ t: '소리', v: () => yn(S.sound), f: () => { S.sound = !S.sound; this.audio.mute(!S.sound); } }, { t: '흔들림', v: () => yn(S.shake), f: () => { S.shake = !S.shake; } }, { t: '번쩍임', v: () => yn(S.flash), f: () => { S.flash = !S.flash; } }, { t: '장단', v: () => S.slow ? '느긋하게' : '보통', f: () => { S.slow = !S.slow; } }], () => { this.store(); this.drawOpts(el); }); }
-  pause(on) { if (on === this.paused || (on && !['fight', 'rewind'].includes(this.mode))) return; this.paused = on; this.ui.show('pause', on); if (on) { this.keepMenu = this.ui.menu; const it = [{ t: '계속 추기', f: () => {} }, { t: '이 밤 접기', s: '여기까지의 내가 남는다', f: () => this.fold() }, { t: '첫 화면으로', f: () => this.title() }]; this.ui.setMenu($('#pause .menu'), it, i => { this.pause(false); it[i].f(); }); this.drawOpts($('#pause .opts')); } else { this.ui.menu = null; this.in.clear(); } }
+  drawOpts(el) { const S = this.set, yn = v => v ? '켬' : '끔'; this.ui.opts(el, [{ t: '소리', v: () => yn(S.sound), f: () => { S.sound = !S.sound; this.audio.mute(!S.sound); } }, { t: '흔들림', v: () => yn(S.shake), f: () => { S.shake = !S.shake; } }, { t: '번쩍임', v: () => yn(S.flash), f: () => { S.flash = !S.flash; } }, { t: '누를 때 알림', v: () => yn(S.ring), f: () => { S.ring = !S.ring; } }, { t: '장단', v: () => S.slow ? '느긋하게' : '보통', f: () => { S.slow = !S.slow; } }], () => { this.store(); this.drawOpts(el); }); }
+  pause(on) { if (on === this.paused || (on && !['fight', 'rewind'].includes(this.mode))) return; this.paused = on; this.ui.show('pause', on); if (on) { this.keepMenu = this.ui.menu; const it = [{ t: '계속 추기', f: () => {} }, this.tut ? { t: '배우기 건너뛰기', f: () => { this.tut && (this.tut.skip = true); } } : { t: '이 밤 접기', s: '여기까지의 내가 남는다', f: () => this.fold() }, { t: '첫 화면으로', f: () => this.title() }]; this.ui.setMenu($('#pause .menu'), it, i => { this.pause(false); it[i].f(); }); this.drawOpts($('#pause .opts')); } else { this.ui.menu = null; this.in.clear(); } }
 
   // ── 한 판 시작 ──
   start({ duo = false, resume = false, deep = false } = {}) {
     const s = this.save; if (!resume) { s.yard = 0; s.songs = []; s.dead = []; s.ans = []; s.duo = duo; s.deepRun = deep; s.nights = 0; } this.in.duo = !!s.duo; this.ui.seen = {}; this.audio.start(); this.audio.mute(!this.set.sound); this.store(); this.watch = false; this.run(resume ? this.yard(s.yard) : this.intro());
   }
   startWatch() { document.body.classList.add('watching'); this.audio.start(); this.watch = true; this.in.duo = false; this.ui.seen = {}; this.ui.show('leave', true); this.w = { yard: 0, songs: [], dead: [], ans: [], nights: 0 }; this.run(this.yard(0)); }
+  get hard() { return !!this.S.deepRun && !this.tut; }
   get S() { return this.watch ? this.w : this.save; }
-  mods() { const m = {}; for (const k of this.S.songs) for (const j in SONGS[k].mods) m[j] = (m[j] || 0) + SONGS[k].mods[j]; if (this.S.deepRun) { m.sheets = (m.sheets || 0) - 3; m.exactWin = (m.exactWin || 0) - 2; } return m; }
+  mods() { const m = {}; for (const k of this.S.songs) for (const j in SONGS[k].mods) m[j] = (m[j] || 0) + SONGS[k].mods[j]; if (this.S.deepRun) { m.sheets = (m.sheets || 0) - 3; for (const j in HARD) m[j] = (m[j] || 0) + HARD[j]; } if (this.watch) m.extraLife = (m.extraLife || 0) - 1; return m; }
   clearFight() { this.fx.telegraph(0, null); this.fx.telegraph(1, null); this.fx.telegraph(2, null); this.fx.gapFan(this.fx.fan, null); this.fx.gapFan(this.fx.ghostFan, null); this.fx.beginMarks(); this.fx.endMarks(); this.ui.clearHint(); this.stop = 0; this.slow = 1; this.slowT = 0; this.inv = 0; this.acc = 0; this.audio.muffle(false); this.post.u.uRew.value = 0; }
   setBoss(id) { if (this.mask) this.mask.dispose(); this.mask = new Mask(this.scene, this.rb, id); this.bs = { x: 0, z: 0, yaw: 0, tick: 0, beat: null, gap: null }; }
 
   *intro() {
     this.introT = 0; this.mode = 'intro'; this.clearFight(); this.setBoss('empty'); this.mask.setVisible(false); this.fadeTo = 1; yield .7; this.introT = 0; this.world.torchK = .25; this.fade = 1; this.fadeTo = 0;
-    for (const l of INTRO) { this.ui.narr(l); yield .8; yield this.timed(2.0); this.ui.narr(''); yield .55; } this.world.torchK = 1; yield* this.yard(0);
+    for (const l of INTRO) { this.ui.narr(l); yield .8; yield this.timed(2.0); this.ui.narr(''); yield .55; } this.world.torchK = 1; if (!this.save.learned && !this.save.duo) yield* this.learn(false); yield* this.yard(0);
   }
+  // ── 배우기: 하나씩 해 본다. 처음 한 번은 누를 순간에 시간이 멈춰 기다린다 ──
+  *learn(back) {
+    this.ui.show('title', false); this.clearFight(); this.world.bonfire(false); this.world.granny({ x: -8.4, z: -5.2, yaw: .7 }); this.world.torchK = 1; this.world.dawn = 0; this.dim = 0; this.setBoss('chatter'); this.ui.cine(false); this.ui.show('hud', false);
+    for (const L of LESSONS) {
+      const T = this.tut = { L, k: L.k, n: 0, goal: L.goal, skip: this.tut?.skip, again: false, spot: null }; if (T.skip) break; let fresh = true;
+      while (T.n < T.goal && !T.skip) {
+        this.fade = Math.max(this.fade, fresh ? .9 : .5); this.fadeTo = 0; T.again = false; this.clearFight(); this.stage = lessonStage(L); this.views.clear(); this.mode = 'fight'; this.acc = 0; this.in.clear(); this.mask.setCracks(0); this.coachUp(); if (fresh) this.audio.play('night'); fresh = false;
+        yield () => T.n >= T.goal || T.skip || T.again; if (T.again && T.n < T.goal && !T.skip) { this.ui.stamp(LEARN.again, '', 'tip', 1.5); yield .5; this.audio.play('rewind', { d: .7 }); this.fadeTo = .9; yield .8; }
+      }
+      if (T.skip) break; this.audio.play('cheer'); this.world.cheer(.8); this.ui.stamp('됐다', '', 'tip', .95); yield 1.15; this.fadeTo = 1; yield .42;
+    }
+    const skipped = this.tut.skip; this.endLesson(); this.mode = 'still'; this.save.learned = true; this.store(); if (!skipped) { this.fadeTo = .55; for (const l of LEARN.done) { this.ui.talk('불지기 할미', l); this.audio.play('note', { n: 2 }); yield .25; yield this.key(); } this.ui.show('talk', false); }
+    this.fadeTo = 1; yield .5; if (back) this.title();
+  }
+  endLesson() { this.tut = null; this.ui.coach(); this.ui.now(); }
+  coachUp() { const T = this.tut, [t, l] = LEARN[T.k]; this.ui.coach(t, l, T.n, T.goal); }
+  passed(b) { const T = this.tut; if (T.n >= T.goal) return; T.n++; this.coachUp(); this.audio.play('ok'); if (b) this.fx.ring(b.x, b.z, 2.2, '#ffffff', .5); }
+  why(e) { return e.beat && !e.beat.atk.block ? LEARN.shadeHit : e.by != null ? LEARN.early.replace('{s}', (e.by / 60).toFixed(2)) : LEARN.none; }
   *yard(i) {
     const S = this.S, d = BOSSES[i]; S.yard = i; if (!this.watch) this.store(); this.clearFight(); this.world.bonfire(false); this.world.granny(null); this.world.dawn = 0; U.uMem.value = 0; this.dim = 0; this.views.clear(); this.stage = null;
     this.setBoss(d.id); this.bossIndex = i; this.mode = 'meet'; this.meetT = 0; this.fade = 1; this.fadeTo = 0; this.ui.cine(true); this.ui.show('hud', false); this.audio.play('night'); yield .5; this.ui.name(d.name, `${d.sub}. ${YARD[i].line}`); yield .4; yield this.timed(this.watch ? 2.2 : 2.9); this.ui.name(); this.ui.cine(false);
-    this.stage = new Stage({ boss: i, duo: !!S.duo, mods: this.mods() }); this.bots = [new Bot(0, this.watch ? [.74, .74, .74, .8][i] : 1, this.watch ? [1, 36, 55, 1][i] : 1), new Bot(1, 1, 2)]; this.beginNight(true);
+    this.stage = new Stage({ boss: i, duo: !!S.duo, mods: this.mods() }); this.bots = [new Bot(0, ...(this.watch ? WATCHERS[i] : [1, 1])), new Bot(1, 1, 2)]; this.beginNight(true);
   }
   beginNight(first) {
     const S = this.stage; this.mode = 'fight'; this.acc = 0; this.in.clear(); this.views.clear(); this.ui.show('hud', true); this.ui.scW = 0; this.ui.hud(S, this.S.songs.map(k => SONGS[k].name)); this.mask.setCracks(0); this.edgeSaid = false; this.ui.stamp(nth(S.night) + ' 밤', '', '', 1.35); this.audio.play('night');
     if (this.watch) this.say(S.night === 1 ? 'n1' : S.night === 2 ? 'n2' : 'n3'); else if (S.night === 1 && this.bossIndex === 0) this.ui.hint('move', { dur: 6 }); else if (S.night === 2 && this.bossIndex === 0) this.ui.hint('echo', { dur: 4 });
   }
   say(k) { const w = $('#watch'); if (!this.watch) return; w.textContent = WATCH[k] || ''; w.hidden = !WATCH[k]; }
-  fold() { const s = this.stage; if (this.mode === 'fight' && s && !s.over && s.tick > 90 && !s.finale) { for (const b of s.live) b.fold = true; this.handle(s.fold()); } }
+  fold() { if (this.tut) { this.tut.skip = true; return; } const s = this.stage; if (this.mode === 'fight' && s && !s.over && s.tick > 90 && !s.finale) { for (const b of s.live) b.fold = true; this.handle(s.fold()); } }
 
   // ── 밤이 끝났다 ──
   *afterNight(cause) {
     const S = this.stage; this.ui.clearHint();
-    if (cause === 'dead') { this.stop = .16; this.slow = .25; this.slowT = .7; const b = S.live.filter(q => q.cause).pop(); yield .25; if (b) this.ui.stamp('죽었다', `${nth(b.cause.beat + 1)} 박, ${ATTACKS[b.cause.type].name}`, 'red', 1.5); this.audio.muffle(true); yield 1.15; }
+    if (cause === 'dead') { this.stop = .16; this.slow = .25; this.slowT = .7; const b = S.live.filter(q => q.cause).pop(); yield .3; const late = b?.cause.block && this.deadWhy === LEARN.none && this.in.edge[b.seat]?.recv; if (b) this.ui.stamp('죽었다', `${nth(b.cause.beat + 1)} 박, ${ATTACKS[b.cause.type].name}. ${late ? LEARN.lateHit : this.deadWhy}`, 'red', 1.7); this.audio.muffle(true); yield 1.15; }
     else if (cause === 'dawn') { this.ui.stamp('밤이 끝나지 않는다', '', '', 1.7); yield 1.2; } else yield .35;
     const lv = S.live; S.commitNight(); lv.forEach((b, i) => { const e = S.echoes[S.echoes.length - lv.length + i]; e.fold = b.fold; }); this.S.nights++; this.audio.muffle(false);
     if (this.watch) this.say('rew'); this.ui.scW = 0; this.ui.hud(S, this.S.songs.map(k => SONGS[k].name));
@@ -159,27 +181,28 @@ class Game {
         case 'recvStart': A.play('stance'); break;
         case 'dash': A.play('dash'); fx.paper(b.x, .3, b.z, 4, ['#8a7470', '#b9a79a'], 2, 2, null, .6); break;
         case 'strikeStart': A.play('whoosh'); fx.slash(b.x, .95, b.z, b.yaw, live ? '#fff6df' : '#e8dcc4'); break;
-        case 'received': { const v = this.view(b), h = this.stage.boss; v.flash = .55; fx.ring(b.x, b.z, e.exact ? 2.7 : 1.9, '#fff3d6', .42); fx.paper(b.x, 1.2, b.z, e.exact ? 12 : 6, ['#fff6df', '#efe4cb', '#e4432b'], 5, 4, { x: (h.x - b.x) * -.12, z: (h.z - b.z) * -.12 }); A.play('recv', { exact: e.exact, v: live ? 1 : .8 }); if (live) { this.stop = Math.max(this.stop, e.exact ? .085 : .05); this.shake = Math.max(this.shake, e.exact ? .34 : .2); this.punch = Math.max(this.punch, .25); const f = this.recvSaid = (this.recvSaid || 0) + 1; if (f < 5 || (e.exact && f < 14)) this.float(e.exact ? '정확히 받았다' : '받았다', b, 'sm'); } break; }
-        case 'impact': { A.play('impact', { v: quiet ? .5 : e.received ? .55 : 1 }); this.shake = Math.max(this.shake, quiet ? .08 : e.received ? .18 : .32); for (const p of e.parts.slice(0, 3)) { const x = p.k === 'line' ? p.x2 : p.x, z = p.k === 'line' ? p.z2 : p.z; if (e.beat.atk.block) fx.paper(x, .3, z, 9, ['#6b5550', '#8d7468', '#4b3a40'], 6, 5, null, .9); else fx.paper(x, .3, z, 6, ['#7a4dff', '#4a2f9a', '#1b1626'], 5, 5, null, .8); fx.ring(x, z, p.r ? p.r * 1.15 : 2.4, e.beat.atk.block ? '#b89a86' : '#a98bff', .45); } break; }
+        case 'received': { const v = this.view(b), h = this.stage.boss; v.flash = .55; fx.ring(b.x, b.z, e.exact ? 2.7 : 1.9, '#fff3d6', .42); fx.paper(b.x, 1.2, b.z, e.exact ? 12 : 6, ['#fff6df', '#efe4cb', '#e4432b'], 5, 4, { x: (h.x - b.x) * -.12, z: (h.z - b.z) * -.12 }); A.play('recv', { exact: e.exact, v: live ? 1 : .8 }); if (live) { this.stop = Math.max(this.stop, e.exact ? .085 : .05); this.shake = Math.max(this.shake, e.exact ? .34 : .2); this.punch = Math.max(this.punch, .25); const f = this.recvSaid = (this.recvSaid || 0) + 1; if (f < 5 || (e.exact && f < 14)) this.float(e.exact ? '정확히 받았다' : '받았다', b, 'sm'); if (this.tut?.k === 'recv') this.passed(b); } break; }
+        case 'land': { const rc = S.bodies.some(q => q.st === ST.recv && q.ra >= 0); A.play('impact', { v: quiet ? .5 : rc ? .55 : .9 }); this.shake = Math.max(this.shake, quiet ? .08 : rc ? .18 : .28); for (const p of e.parts.slice(0, 3)) { const x = p.k === 'line' ? p.x2 : p.x, z = p.k === 'line' ? p.z2 : p.z; if (e.beat.atk.block) fx.paper(x, .3, z, 9, ['#6b5550', '#8d7468', '#4b3a40'], 6, 5, null, .9); else fx.paper(x, .3, z, 6, ['#7a4dff', '#4a2f9a', '#1b1626'], 5, 5, null, .8); fx.ring(x, z, p.r ? p.r * 1.15 : 2.4, e.beat.atk.block ? '#b89a86' : '#a98bff', .45); } break; }
         case 'gap': if (e.gap.by.live && !this.watch && !S.finale) { if (this.bossIndex === 0 && S.night === 1) this.ui.hint('opened', { times: 2, dur: 4 }); } break;
         case 'saved': { const by = e.by; this.view(b).glow = 1.2; fx.burst(b.x, 1.3, b.z, 2.6, '#fff0c0', .4); if (by.live) { this.stop = Math.max(this.stop, .15); this.float('구했다', by, 'gold'); A.play('saved'); this.world.cheer(.7); if (this.watch) this.say('saved'); } break; }
         case 'leap': fx.slash(b.x, 1.6, b.z, b.yaw, '#ffd56a', 2.3); break;
         case 'partner': this.slow = .3; this.slowT = .4; A.play('saved'); break;
-        case 'hap': this.hap(e, quiet); break;
-        case 'clink': A.play('clink'); fx.paper(b.x, 1.3, b.z, 3, ['#b9ad99'], 3, 3, null, .5); if (e.why === 'early') this.float(`${(e.early / 60).toFixed(2)}초 빨랐다`, b, 'sm'); else if (e.why === 'side') this.float('반대편이다', b, 'sm'); else if (e.why === 'closed' && !(this.clinkN = ((this.clinkN || 0) + 1) % 4)) this.float('틈이 없다', b, 'sm'); break;
-        case 'tear': A.play('tear'); this.stop = .12; this.shake = .6; this.float('한 겹 찢어졌다', b, 'red'); fx.paper(b.x, 1, b.z, 22, ['#f1ead9', '#fff'], 5, 5); break;
-        case 'dead': A.play('dead'); this.shake = 1; fx.paper(b.x, .9, b.z, 34, ['#f1ead9', '#fff', '#e4432b'], 6, 6); fx.burst(b.x, 1, b.z, 2.4, '#e4432b', .35); if (S.duo && S.live.some(q => q.st !== ST.dead)) this.float('쓰러졌다', b, 'red'); break;
-        case 'echoDead': A.play('tear'); fx.paper(b.x, .9, b.z, 14, ['#f1ead9', '#fff'], 4, 4); break;
+        case 'hap': this.hap(e, quiet); if (this.tut && (this.tut.k === 'rescue' ? e.saved : this.tut.k === 'strike' && b.live)) this.passed(b); break;
+        case 'clink': A.play('clink'); fx.paper(b.x, 1.3, b.z, 3, ['#b9ad99'], 3, 3, null, .5); if (e.why === 'early') this.float('아무도 받지 않았다', b, 'sm'); else if (e.why === 'side') this.float('반대편이다', b, 'sm'); else if (e.why === 'closed' && !(this.clinkN = ((this.clinkN || 0) + 1) % 4)) this.float('틈이 없다', b, 'sm'); break;
+        case 'tear': A.play('tear'); this.stop = .12; this.shake = .6; this.float(this.why(e), b, 'red'); if (!this.tut) this.later(.26, () => this.mode === 'fight' && this.float('겉종이가 찢어졌다', b, 'sm', 1.1)); fx.paper(b.x, 1, b.z, 22, ['#f1ead9', '#fff'], 5, 5); break;
+        case 'settled': if (this.tut?.k === 'shade' && !e.hurt) this.passed(S.live[0]); break;
+        case 'dead': this.deadWhy = this.why(e); A.play('dead'); this.shake = 1; fx.paper(b.x, .9, b.z, 34, ['#f1ead9', '#fff', '#e4432b'], 6, 6); fx.burst(b.x, 1, b.z, 2.4, '#e4432b', .35); if (S.duo && S.live.some(q => q.st !== ST.dead)) this.float('쓰러졌다', b, 'red'); break;
+        case 'echoDead': if (this.tut) { const t = this.tut; this.later(.7, () => { t.again = true; }); } A.play('tear'); fx.paper(b.x, .9, b.z, 14, ['#f1ead9', '#fff'], 4, 4); break;
         case 'break': if (S.finale) this.finalOver = 'won'; else this.run(S.def.final ? this.finale() : this.victory()); break;
-        case 'nightEnd': if (S.finale) { this.finalOver = 'lost'; if (e.cause === 'dead') { this.stop = .16; this.slow = .25; this.slowT = .7; } } else this.run(this.afterNight(e.cause)); break;
+        case 'nightEnd': if (this.tut) this.tut.again = true; else if (S.finale) { this.finalOver = 'lost'; if (e.cause === 'dead') { this.stop = .16; this.slow = .25; this.slowT = .7; } } else this.run(this.afterNight(e.cause)); break;
       }
     }
   }
   hap(e, quiet) {
     const b = e.body, S = this.stage, B = S.boss, fx = this.fx, A = this.audio, mine = !quiet && (b.live || e.by?.live), big = e.perfect; const y = e.dir, hx = B.x + Math.sin(y) * 1.2, hz = B.z + Math.cos(y) * 1.2;
-    this.mask.setCracks(Math.min(.86, S.cracks / S.need * .86) * 1); this.mask.hit(y, big ? 1.5 : 1); this.view(b).glow = big ? 1.1 : .7; if (e.by && e.by !== b) { this.view(e.by).glow = big ? 1.1 : .6; fx.link(b, e.by, big ? '#ffd56a' : '#f3e6c8', big ? .6 : .4); }
+    this.mask.setCracks(this.tut ? 0 : Math.min(.86, S.cracks / S.need * .86)); this.mask.hit(y, big ? 1.5 : 1); this.view(b).glow = big ? 1.1 : .7; if (e.by && e.by !== b) { this.view(e.by).glow = big ? 1.1 : .6; fx.link(b, e.by, big ? '#ffd56a' : '#f3e6c8', big ? .6 : .4); }
     const rp = this.mode === 'replay' ? .55 : 1; fx.burst(hx, 1.9, hz, (big ? (mine ? 4.6 : 3) : 2.4) * rp, '#ffb72e', big ? .42 : .3); fx.ring(B.x, B.z, (big ? 6 : 3.6) * rp, '#ffc23d', .5); fx.paper(hx, 1.9, hz, mine ? (big ? 34 : 18) : 10, ['#ffc23d', '#ffe39a', '#fff6df', '#e4432b'], big ? 8 : 5, big ? 7 : 5); A.play('crack', { v: mine ? 1 : .5 });
-    if (mine) { A.play(big ? 'perfect' : 'hap'); this.world.cheer(big ? 1.1 : .55); if (big) A.play('cheer'); this.stop = Math.max(this.stop, big ? .17 : .09); this.shake = Math.max(this.shake, big ? .7 : .4); this.punch = big ? 1 : .55; if (big) { if (this.set.flash) this.inv = .11; this.slow = .38; this.slowT = .32; } if (!S.finale) { this.float(big ? '완벽한 합' : '합', { x: hx, z: hz }, big ? 'gold' : '', 4.4); if (!big && e.late < 28) setTimeout(() => this.mode === 'fight' && this.float(`${((e.late - S.m.perfect) / 60).toFixed(2)}초 늦음`, { x: hx, z: hz }, 'sm', 3.4), 160); } if (e.saved && !this.watch) this.ui.hint('saved', { times: 2 }); }
+    if (mine) { A.play(big ? 'perfect' : 'hap'); this.world.cheer(big ? 1.1 : .55); if (big) A.play('cheer'); this.stop = Math.max(this.stop, big ? .17 : .09); this.shake = Math.max(this.shake, big ? .7 : .4); this.punch = big ? 1 : .55; if (big) { if (this.set.flash) this.inv = .11; this.slow = .38; this.slowT = .32; } if (!S.finale) { this.float(big ? '완벽한 합' : '합', { x: hx, z: hz }, big ? 'gold' : '', 4.4); if (!big && e.late < S.m.perfect + 24) setTimeout(() => this.mode === 'fight' && this.float(`${((e.late - S.m.perfect) / 60).toFixed(2)}초 늦음`, { x: hx, z: hz }, 'sm', 3.4), 160); } if (e.saved && !this.watch) this.ui.hint('saved', { times: 2 }); }
     else { A.play('hap', { v: .5 }); this.world.cheer(.35); }
   }
 
@@ -188,27 +211,46 @@ class Game {
     requestAnimationFrame(t => this.frame(t)); if (this.mode === 'none') { this.last = now; return; } let dt = Math.min(.05, (now - this.last) / 1000); this.last = now; if (dt <= 0) return; this.adapt(dt); this.tickFrame(dt);
   }
   adapt(dt) { if (document.hidden || this.noAdapt) return; this.slowF = lerp(this.slowF, dt, .04); this.ad = (this.ad || 0) + 1; if (this.ad > 150 && this.slowF > .024 && (this.q || 1) > .55) { this.q = (this.q || 1) * .82; this.ad = 0; this.resize(); } }
+  later(s, f) { (this.due ??= []).push({ t: U.uTime.value + s, f }); }      // 게임 시계로 재는 예약 (멈추면 같이 멈춘다)
   tickFrame(dt) {
     this.in.pads(); const N = this.in.nav; if (N.mute) { this.set.sound = !this.set.sound; this.audio.mute(!this.set.sound); this.store(); }
     if (this.watch && N.esc) { this.title(); this.in.endFrame(); return; } if (this.watch && this.in.any && !N.tap && !N.esc && this.mode !== 'fire') { this.title(); this.in.endFrame(); return; }
     if (this.in.blur && this.mode === 'fight' && !this.watch) this.pause(true); if (N.esc && !this.watch) this.pause(!this.paused); this.ui.nav(N, this.audio);
-    if (!this.paused) { if (N.fold && !this.watch) this.fold(); U.uTime.value += dt; this.stepScript(dt); this.sim(dt); this.ui.update(dt); }
+    if (!this.paused) { if (N.fold && !this.watch) this.fold(); U.uTime.value += dt; if (this.due?.length) { const d = this.due.filter(q => q.t <= U.uTime.value); if (d.length) { this.due = this.due.filter(q => q.t > U.uTime.value); d.forEach(q => q.f()); } } this.stepScript(dt); this.sim(dt); this.ui.update(dt); }
     this.draw(this.paused ? 0 : dt); this.in.endFrame();
   }
   sim(dt) {
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.slow = 1; } let sd = dt * this.slow; if (this.stop > 0) { this.stop -= dt; sd = 0; } this.vdt = this.stop > 0 ? dt * .04 : dt * this.slow; const S = this.stage;
     if (this.mode === 'fight' || this.mode === 'broken') {
       if (this.set.slow && !this.watch) sd *= .84; if (this.S.deepRun) sd *= 1.07; const ff = this.mode === 'fight' && this.in.fast && S.tick < S.known - 50; if (ff) sd *= 3; this.ff = ff;
+      const hold = this.tutStep(S); if (hold) { sd = 0; this.vdt = dt * .06; } else if (this.mode === 'fight' && !this.hard && !this.watch && (this.tut || this.bossIndex === 0) && this.brink(S)) { sd *= .45; this.vdt *= .45; }      // 닿은 뒤 아직 늦지 않은 찰나
       this.acc += sd; let n = 0; while (this.acc >= STEP && n++ < 8) {
         this.acc -= STEP; for (const b of S.bodies) { b.px = b.x; b.pz = b.z; } S.boss.px = S.boss.x; S.boss.pz = S.boss.z;
-        const inp = this.watch ? this.bots.map(b => b.think(S)) : [this.in.get(0), this.in.get(1)]; const was = S.tick; const ev = S.step(inp); if (this.mode === 'fight' && !S.over) this.audio.seq(S.def.id, was, S.def.beat, S.finale ? -1 : S.echoes.length, was >= S.known); this.beatT = S.tick / S.def.beat; this.handle(ev); if (this.mode !== 'fight' && this.mode !== 'broken') break;
-        if (this.mode === 'fight' && S.tick === S.known && S.night > 1 && !this.edgeSaid && !S.over) { this.edgeSaid = true; this.audio.play('night'); if (!this.watch) this.ui.hint('edge', { times: 2, dur: 3.4 }); }
+        const inp = this.watch ? this.bots.map(b => b.think(S)) : [this.in.get(0), this.in.get(1)]; const was = S.tick; const ev = S.step(inp); if (this.mode === 'fight' && !S.over) this.audio.seq(S.def.id, was, S.def.beat, S.finale ? -1 : this.tut ? 0 : S.echoes.length, was >= S.known); this.beatT = S.tick / S.def.beat; this.cue(S); this.handle(ev); if (this.mode !== 'fight' && this.mode !== 'broken') break;
+        if (this.mode === 'fight' && S.tick === S.known && S.night > 1 && !this.tut && !this.edgeSaid && !S.over) { this.edgeSaid = true; this.audio.play('night'); if (!this.watch) this.ui.hint('edge', { times: 2, dur: 3.4 }); }
       }
-      if (this.mode === 'fight' && !this.watch && S.night > 1 && !S.finale) this.coach(S);
+      if (this.mode === 'fight' && !this.watch && S.night > 1 && !S.finale && !this.tut) this.coach(S);
     } else if (this.mode === 'rewind') { this.rw.t += dt; this.beatT -= dt * 6; }
     else if (this.mode === 'replay') { const left = this.rpEnd - S.tick, sp = left < 100 ? .55 : left < 200 ? 1.2 : 2.3; this.acc += (this.stop > 0 ? 0 : dt) * sp; let n = 0; while (this.acc >= STEP && n++ < 8) { this.acc -= STEP; if (S.tick >= this.rpEnd || S.over) { this.rpDone = true; this.acc = 0; break; } for (const b of S.bodies) { b.px = b.x; b.pz = b.z; } S.boss.px = S.boss.x; S.boss.pz = S.boss.z; const was = S.tick; this.handle(S.step(), left > 100); this.audio.seq(S.def.id, was, S.def.beat, 5, true); this.beatT = S.tick / S.def.beat; } }
     else this.beatT += dt * 1.45;
   }
+  // 배우기의 한 틱: 고리 밟기, 그리고 처음 한 번 멈춰서 기다리기
+  tutStep(S) {
+    const T = this.tut; if (!T || this.mode !== 'fight') return null; const b = S.live[0];
+    if (T.k === 'walk') { T.spot = T.L.spots[T.n] || null; if (T.spot && Math.hypot(b.x - T.spot[0], b.z - T.spot[1]) < 1.1) { this.passed(b); T.spot = T.L.spots[T.n] || null; } return null; }
+    let h = T.n < 1 && ripe(S, T.k); if (h && this.in.edge[0][h]) { this.in.edge[0] = { [h]: true }; h = null; } this.holding = h || null; if (h) { const p = this.screen(b.x, 3.1, b.z); this.ui.now(h, p[0], p[1]); } else this.ui.now(); return h;
+  }
+  brink(S) { const bt = S.beats.find(b => !b.done); return !!bt?.open && bt.atk.block && S.live.some(b => b.st === ST.free && !bt.open.safe.has(b) && bt.open.parts.some((p, k) => !bt.open.got[k] && inPart(p, b.x, b.z, 0))); }
+  // 이 박을 지금의 내가 받아야 하는가 / 쳐야 하는가
+  duty(S, b) {
+    const T = S.tick, bt = S.beats.find(x => !x.done), g = S.gap, near = Math.hypot(b.x - S.boss.x, b.z - S.boss.z) < S.def.radius + S.m.reach + S.m.lunge - .4, side = (dir, all) => near && (all || Math.abs(wrap(Math.atan2(b.x - S.boss.x, b.z - S.boss.z) - dir)) < S.m.gapArc - .1);
+    if (g && !g.used && g.by !== b && side(g.dir, g.all)) return { act: 'strike', p: 1 }; if (!bt || !bt.atk.block) return null;
+    const w0 = bt.t + (bt.atk.subs ? bt.atk.subs[bt.sub] : 0), left = w0 - T; if (left > 58) return null; const p = S.plan[bt.i], k = clamp(1 - left / 58, 0, 1);
+    const aim = bt.aim || S.makeAim(bt, S.target() || b), parts = attackParts(bt, aim), mine = parts.findIndex((q, i) => inPart(q, b.x, b.z, .3) && !(bt.open && bt.open.got[i]));
+    if (mine >= 0 && !(p?.known && p.recvs.some(r => r.sub === bt.sub && inPart(parts[mine], r.x, r.z, .9)))) return { act: 'recv', p: k };
+    if (p?.known && p.gap && !p.hap && side(p.gap.dir, p.gap.all)) return { act: 'strike', p: k }; return null;
+  }
+  cue(S) { if (!this.set.ring || this.hard || this.mode !== 'fight') return; const bt = S.beats.find(x => !x.done); if (bt && bt.atk.block) { if (S.tick === bt.t - 40) this.audio.play('cue', { n: 0 }); else if (S.tick === bt.t - 20) this.audio.play('cue', { n: 1 }); } }
   // 처음 몇 번만, 필요한 순간에만 말해 준다
   coach(S) { const n = S.plan.find(p => p.known && p.t > S.tick && p.t - S.tick < 130); if (!n || this.ui.hintT > .1) return; const blk = ATTACKS[n.type].block; if (blk && n.recvs.length && !n.hap && n.type !== 'double' && n.type !== 'triple') this.ui.hint('strike', { times: 3, dur: 3 }); else if (blk && n.deaths.length) this.ui.hint('rescue', { times: 3, dur: 3.4 }); else if (S.night > 2 && !this.ui.seen.fast) this.ui.hint('fast', { times: 1, dur: 5 }); }
 
@@ -224,7 +266,7 @@ class Game {
     const S = this.stage, D = this.dan, fx = this.fx, m = this.mode, vd = dt > 0 ? this.vdt ?? dt : 0; D.begin(); fx.beginMarks(); let mem = 0;
     if ((m === 'fight' || m === 'broken' || m === 'replay') && S) {
       const al = this.stop > 0 ? 1 : clamp(this.acc / STEP, 0, 1), B = S.boss; this.bs = { x: lerp(B.px ?? B.x, B.x, al), z: lerp(B.pz ?? B.z, B.z, al), yaw: B.yaw, tick: S.tick + al - 1, beat: B.beat, gap: S.gap && !S.gap.used ? S.gap : null };
-      for (const b of S.bodies) { this.body(b, {}, vd, al); if (b.live && b.st !== ST.dead) fx.mark(this.view(b).x, this.view(b).z, .78, b.seat ? '#6db4ff' : '#ffffff', 0); if (b.st === ST.recv && b.ra >= 0) fx.mark(b.x, b.z, 1.02, b.ra <= S.m.exactWin ? '#ffffff' : '#f0c9a8', 1); } if (m === 'fight') { this.telegraphs(S); this.forecast(S); mem = S.night > 1 && S.tick < S.known ? 1 : 0; } else if (m === 'replay') { this.telegraphs(S); fx.gapFan(fx.ghostFan, null); } const g = S.gap; fx.gapFan(fx.fan, g && !g.used ? { x: this.bs.x, z: this.bs.z, dir: g.dir, all: g.all, r: S.def.radius + 4.6, k: clamp((g.dur - (S.tick - g.t0)) / 14, 0, 1) } : null); if (m === 'broken') { for (let i = 0; i < 3; i++) fx.telegraph(i, null); }
+      for (const b of S.bodies) { this.body(b, {}, vd, al); if (b.live && b.st !== ST.dead) fx.markSeen(this.view(b).x, this.view(b).z, .78, b.seat ? '#6db4ff' : '#ffffff', 0); if (b.st === ST.recv && b.ra >= 0) fx.mark(b.x, b.z, 1.02, b.ra <= S.m.exactWin ? '#ffffff' : '#f0c9a8', 1); } if (m === 'fight') { this.telegraphs(S); this.forecast(S); if ((this.set.ring || this.tut) && !this.hard) for (const b of S.live) if (b.st !== ST.dead && b.st !== ST.recoil) { const q = this.duty(S, b); if (q) fx.markSeen(this.view(b).x, this.view(b).z, 2.35, q.act === 'strike' ? '#ffc23d' : q.p > .64 ? '#ffffff' : '#ffb59a', 4, q.p); } if (this.tut?.spot) { fx.mark(this.tut.spot[0], this.tut.spot[1], 1.25, '#ffffff', 1); } mem = S.night > 1 && S.tick < S.known ? 1 : 0; } else if (m === 'replay') { this.telegraphs(S); fx.gapFan(fx.ghostFan, null); } const g = S.gap; fx.gapFan(fx.fan, g && !g.used ? { x: this.bs.x, z: this.bs.z, dir: g.dir, all: g.all, r: S.def.radius + 4.6, k: clamp((g.dur - (S.tick - g.t0)) / 14, 0, 1) } : null); if (m === 'broken') { for (let i = 0; i < 3; i++) fx.telegraph(i, null); }
       if (this.burnBoss) this.mask.fx.burn = Math.min(1, this.mask.fx.burn + dt * .62);
     } else if (m === 'rewind') { const u = clamp(this.rw.t / this.rw.d, 0, 1), T = Math.round(this.rw.from * (1 - (u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2))), P = S.poseAt(T); for (const b of P.bodies) this.body(b, { raw: 1 }, dt); this.bs = { ...P.boss, tick: T, gap: null }; this.post.u.uRew.value = Math.sin(u * Math.PI) * (this.set.flash ? 1 : .5); mem = 1; this.ui.scroll(S, T); }
     else if (m === 'title') { const n = 7, port = this.asp < 1; this.titleT = (this.titleT || 0) + dt; this.body({ x: port ? 0 : 3.0, z: 3.0, yaw: -.25, st: 0, t: 0, live: true, seat: 0, night: 99 }, { key: 'me', raw: 1 }, dt); for (let i = 0; i < n; i++) { const a = (i - (n - 1) / 2) * (port ? .34 : .36); this.body({ x: (port ? 0 : 3.9) + Math.sin(a) * 4.6, z: 1.6 - Math.cos(a) * 3.0, yaw: -.12, st: 0, t: 0, night: i + 1, seat: 0 }, { key: 'e' + i, raw: 1, pose: i % 2 ? 'arms' : undefined }, dt); } this.bs = { x: port ? 0 : 3.9, z: -5.6, yaw: -.18, tick: 0, beat: null }; }
@@ -236,7 +278,7 @@ class Game {
     else if (m === 'dawn') { this.dawnT += dt; const A = this.all; A.forEach((a, i) => { if (a.on) a.burn = Math.min(1, a.burn + dt * .55); const ring = i < 12 ? 0 : 1, n = ring ? A.length - 12 : Math.min(12, A.length), k = ring ? i - 12 : i, an = k / n * 6.283 + (ring ? -.12 : .16) * this.dawnT, r = ring ? 7.4 : 4.7; this.body({ x: Math.sin(an) * r, z: Math.cos(an) * r * .9, yaw: an + (ring ? -1.57 : 1.57), st: 0, t: 0, night: a.d.n + a.d.y * 3, seat: a.d.seat }, { key: 'd' + i, raw: 1, pose: a.on ? 'bow' : 'arms', k: Math.min(1, a.burn * 3), burn: Math.max(0, a.burn * 1.4 - .4) }, dt); }); if (this.partnerBurn) this.pb = Math.min(1, (this.pb || 0) + dt * .5); else this.pb = 0; this.body({ x: -1.5, z: 1.7, yaw: this.partnerBurn ? 1.35 : .3, st: 0, t: 0, live: true, seat: 0, night: 99 }, { key: 'me', raw: 1 }, dt); this.body({ x: 1.5, z: 1.7, yaw: this.partnerBurn ? -1.35 : -.3, st: 0, t: 0, partner: true }, { raw: 1, glow: .2, burn: Math.max(0, this.pb * 1.3 - .3), pose: this.partnerBurn ? 'bow' : undefined, k: Math.min(1, this.pb * 3) }, dt); this.audioDawn(dt); }
     D.end(); fx.endMarks(); this.mask.update(this.bs, Math.max(vd, 1e-4), this.beatT); U.uMem.value = lerp(U.uMem.value, mem, 1 - Math.exp(-dt * 5)); U.uDim.value = this.dim;
     this.rb.step(vd, 5); this.world.update(dt, this.beatT); fx.update(vd, this.cam); this.camera(dt); this.rb.write(this.cam);
-    this.inv = Math.max(0, this.inv - dt); const P = this.post.u; P.uInv.value = this.inv > 0 ? 1 : 0; this.fade += clamp(this.fadeTo - this.fade, -dt * 2.2, dt * 2.6); P.uFade.value = this.fade; if (S && (m === 'fight')) { this.ui.scroll(S, S.tick); this.ui.pips(S); }
+    this.inv = Math.max(0, this.inv - dt); const P = this.post.u; P.uInv.value = this.inv > 0 ? 1 : 0; this.fade += clamp(this.fadeTo - this.fade, -dt * 2.2, dt * 2.6); P.uFade.value = this.fade; if (S && (m === 'fight')) { this.ui.scroll(S, S.tick); this.ui.pips(S); this.ui.life(S); }
     this.post.render(this.scene, this.cam);
   }
   audioDawn() { const t = Math.floor(this.dawnT * 60), n = this.all.filter(a => !a.on).length; for (let k = (this.dt0 ?? t); k < t; k++) this.audio.seq('chatter', k, 34, clamp(Math.ceil(n / Math.max(1, this.all.length) * 5), 0, 5) - (n ? 0 : 9), true); this.dt0 = t; if (this.dawnT < .1) this.dt0 = 0; }
@@ -247,14 +289,14 @@ class Game {
   }
   // 어젯밤을 기억한다: 곧 내가 받을 자리의 반대편(금빛)과 내가 죽을 자리(×)를 미리 보여 준다
   forecast(S) {
-    const T = S.tick; let g = null; for (const p of S.plan) {
-      const bt = S.beats[p.i]; if (!p.known || bt.done || p.t - T > 135 || !bt.atk.block) continue; const k = clamp((135 - (p.t - T)) / 40, 0, 1), prog = clamp(1 - (p.t - T) / 135, 0, 1); if (p.gap && p.hap < 2 + (p.gap.all || p.type === 'triple' ? 1 : 0) && !g) g = { x: p.bx, z: p.bz, dir: p.gap.dir, all: p.gap.all, r: S.def.radius + 4.2, k: k * .75 };
+    const T = S.tick, far = this.tut?.k === 'rescue' ? 420 : 170; let g = null; for (const p of S.plan) {
+      const bt = S.beats[p.i]; if (!p.known || bt.done || p.t - T > far || !bt.atk.block) continue; const k = clamp((far - (p.t - T)) / 40, 0, 1), prog = clamp(1 - (p.t - T) / 170, 0, 1); if (p.gap && p.hap < 2 + (p.gap.all || p.type === 'triple' ? 1 : 0) && !g) g = { x: p.bx, z: p.bz, dir: p.gap.dir, all: p.gap.all, r: S.def.radius + 4.2, k: k * .75 };
       if (p.gap) continue; if (p.type === 'double' && p.aim) { for (const q of attackParts(bt, p.aim)) if (!p.recvs.some(r => Math.hypot(r.x - q.x, r.z - q.z) < q.r + .4)) this.fx.mark(q.x, q.z, 1.15, '#ffd0a0', 2, prog, k); } else if (p.deaths.length) { const d = p.deaths[0]; this.fx.mark(d.x, d.z, 1.15, '#ffd0a0', 2, prog, k); }
     } this.fx.gapFan(this.fx.ghostFan, S.gap && !S.gap.used ? null : g);
   }
   camera(dt) {
     const c = this.c, S = this.stage, m = this.mode, t = U.uTime.value, A = this.asp, far = A < 1.5 ? Math.min(2.35, 1.5 / A) : 1; let px, py, pz, lx = 0, ly = .6, lz = 0, fov = 32, k = 4, roll = 0; this.punch *= Math.exp(-dt * 3.2); this.shake *= Math.exp(-dt * 6.5); const V = [0, .62, .785];
-    if (m === 'fight' || m === 'rewind') { const L = S.live?.filter(b => b.st !== ST.dead) || [], n = L.length || 1, ax = L.reduce((a, b) => a + b.x, 0) / n, az = L.reduce((a, b) => a + b.z, 0) / n, B = this.bs; let cx = lerp(ax, B.x, .5) * .34, cz = lerp(az, B.z, .5) * .30 - .35, d = 30.5; const q = this.punch; cx = lerp(cx, B.x * .7 + ax * .3, q * .5); cz = lerp(cz, B.z * .7 + az * .3, q * .5); d *= 1 - q * .22; if (S.finale) { d = 21; cz += .6; } if (m === 'rewind') { const u = this.rw.t / this.rw.d; d = 30.5 + Math.sin(u * Math.PI) * 5; cx = 0; cz = -.35; roll = Math.sin(u * Math.PI) * -.09; } d *= far; lx = cx; lz = cz; px = cx; py = V[1] * d; pz = cz + V[2] * d; k = q > .2 ? 11 : 4.5; }
+    if (m === 'fight' || m === 'rewind') { const L = S.live?.filter(b => b.st !== ST.dead) || [], n = L.length || 1, ax = L.reduce((a, b) => a + b.x, 0) / n, az = L.reduce((a, b) => a + b.z, 0) / n, B = this.bs; let cx = lerp(ax, B.x, .5) * .34, cz = lerp(az, B.z, .5) * .30 - .35, d = 30.5; const q = this.punch; cx = lerp(cx, B.x * .7 + ax * .3, q * .5); cz = lerp(cz, B.z * .7 + az * .3, q * .5); d *= 1 - q * .22; if (S.finale) { d = 21; cz += .6; } if (this.tut) { d = 24.5; cx *= .6; cz = this.tut.k === 'walk' ? .2 : cz + .9; } if (m === 'rewind') { const u = this.rw.t / this.rw.d; d = 30.5 + Math.sin(u * Math.PI) * 5; cx = 0; cz = -.35; roll = Math.sin(u * Math.PI) * -.09; } d *= far; lx = cx; lz = cz; px = cx; py = V[1] * d; pz = cz + V[2] * d; k = q > .2 ? 11 : 4.5; }
     else if (m === 'broken') { this.brokeT += dt; const B = this.bs, d = 13 * Math.sqrt(far), a = .35 + this.brokeT * .12; lx = B.x; lz = B.z; ly = 2.7; px = B.x + Math.sin(a) * d; py = 5.2; pz = B.z + Math.cos(a) * d; k = 5; roll = .04; }
     else if (m === 'replay') { this.rpT += dt; const B = this.bs, a = Math.sin(this.rpT * .22) * .95, d = (this.rpEnd - S.tick < 200 ? 15 : 20) * far; lx = B.x * .7; lz = B.z * .7; ly = 1.4; px = lx + Math.sin(a) * d * .86; py = d * .50; pz = lz + Math.cos(a) * d * .86; k = 2.6; }
     else if (m === 'title') { const w = Math.sin(t * .16) * .35, p = A < 1; px = (p ? 0 : -.2) + w; py = p ? 3.6 : 2.5; pz = p ? 15 : 11.6; lx = p ? 0 : -.35; ly = p ? 1.0 : 2.75; lz = -2; fov = p ? 40 : 36; k = 3; }

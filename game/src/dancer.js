@@ -1,6 +1,6 @@
 // 춤꾼(나). 어젯밤의 나도 같은 모델이다 — 전부 나니까. 부위마다 인스턴스 한 묶음.
 import * as THREE from 'three';
-import { merge, lathe, TR, triple, PAL, col } from './gfx.js';
+import { merge, lathe, TR, triple, seenAs, seeThrough, PAL, col } from './gfx.js';
 import { ST } from './sim.js';
 
 const MAX = 32;
@@ -45,7 +45,7 @@ const NAMES = ['torso', 'head', 'armL', 'armR', 'legL', 'legR'];
 export class Dancers {
   constructor(scene, ribbons) {
     this.rb = ribbons; const g = geos(); this.parts = {};
-    for (const n of NAMES) { const t = triple(g[n], { inst: MAX, key: 'dancer', lineW: .82 }); this.parts[n] = t; scene.add(t.group); }
+    for (const n of NAMES) { const t = triple(g[n], { inst: MAX, key: 'dancer', lineW: .82 }); this.parts[n] = t; scene.add(t.group); seenAs(t.body.material, 2); seenAs(t.line.material, 2); t.see = seeThrough(t, MAX); scene.add(...t.see); }
     const O = () => new THREE.Object3D(), r = this.rig = { root: O(), hip: O(), torso: O(), neck: O(), aL: O(), aR: O(), lL: O(), lR: O(), tip: O() };
     r.root.add(r.hip); r.hip.add(r.torso, r.lL, r.lR); r.torso.add(r.neck, r.aL, r.aR); r.neck.add(r.tip);
     r.hip.position.y = .44; r.torso.position.y = -.04; r.neck.position.set(0, .86, 0); r.aL.position.set(.24, .53, 0); r.aR.position.set(-.24, .53, 0); r.lL.position.set(.14, 0, 0); r.lR.position.set(-.14, 0, 0); r.tip.position.set(0, .66, 0);
@@ -71,7 +71,7 @@ export class Dancers {
         const p = v.phase, a = Math.min(1, v.mv); hipY = .44 + Math.abs(s(p)) * .09 * a; R(r.lL, s(p) * .95 * a); R(r.lR, -s(p) * .95 * a); R(r.aL, -s(p) * .7 * a - .25, 0, .4); R(r.aR, s(p) * .7 * a - .25, 0, -.4); lean = .20 * a; r.neck.rotation.z = s(p) * .08; r.neck.rotation.x = -.1;
       } break;
       case ST.dash: { const u = Math.min(1, t / 13); lean = .95 * (1 - u * .6); hipY = .34; R(r.lL, .9); R(r.lR, -.7); R(r.aL, 1.2, 0, .3); R(r.aR, 1.2, 0, -.3); y = s(u * PI) * .12; break; }
-      case ST.recv: { const u = Math.min(1, t / 4), k = t > 18 ? Math.max(0, 1 - (t - 18) / 12) : 1; hipY = .44 - .14 * u * k; lean = -.10 * u * k; R(r.lL, -.65 * k, 0, .28); R(r.lR, .45 * k, 0, -.28); R(r.aL, -1.75 * u * k - .2, -.35 * u, .25); R(r.aR, -1.45 * u * k - .2, .75 * u, -.35); r.torso.rotation.y = .2 * u * k; break; }
+      case ST.recv: { const u = Math.min(1, t / 4), k = t > 28 ? Math.max(0, 1 - (t - 28) / 8) : 1; hipY = .44 - .14 * u * k; lean = -.10 * u * k; R(r.lL, -.65 * k, 0, .28); R(r.lR, .45 * k, 0, -.28); R(r.aL, -1.75 * u * k - .2, -.35 * u, .25); R(r.aR, -1.45 * u * k - .2, .75 * u, -.35); r.torso.rotation.y = .2 * u * k; break; }
       case ST.recoil: { const u = Math.max(0, 1 - t / 24); lean = -.42 * u; hipY = .44 - .16 * u; R(r.lL, -.8 * u, 0, .2); R(r.lR, .5 * u, 0, -.2); R(r.aL, -1.5 * u - .3, 0, .5 + .4 * u); R(r.aR, -.5 * u - .3, 0, -.6 - .9 * u); r.neck.rotation.x = .25 * u; break; }
       case ST.strike: { // 자반뒤집기: 비스듬히 누워 한 바퀴
         const u = Math.min(1, t / 20), e = u < .4 ? u / .4 : 1, w = s(Math.min(1, u * 1.05) * PI); spin = (1 - Math.pow(1 - u, 2)) * PI * 2; roll = w * 1.05; y = w * .85; hipY = .44; R(r.lL, -.9 * w, 0, .5 * w); R(r.lR, .7 * w, 0, -.35 * w); R(r.aL, -1.6 * e, 0, 1.0); R(r.aR, -2.2 * w - .3, 0, -.9); break;
@@ -99,6 +99,6 @@ export class Dancers {
   }
   end() {
     for (let i = this.n; i < this.tails.length; i++) { this.tails[i].on = false; this.tails[i].key = null; }
-    for (const n of NAMES) { const p = this.parts[n]; for (const m of p.meshes) m.count = this.n; p.body.instanceMatrix.needsUpdate = true; p.body.geometry.attributes.iTint.needsUpdate = true; p.body.geometry.attributes.iFx.needsUpdate = true; }
+    for (const n of NAMES) { const p = this.parts[n]; for (const m of [...p.meshes, ...p.see]) m.count = this.n; p.body.instanceMatrix.needsUpdate = true; p.body.geometry.attributes.iTint.needsUpdate = true; p.body.geometry.attributes.iFx.needsUpdate = true; }
   }
 }

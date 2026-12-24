@@ -1,6 +1,6 @@
 // 탈(보스). 얼굴 그림(캔버스) + 굴곡 있는 곡면 + 도포 + 소매 + 한삼.
 import * as THREE from 'three';
-import { merge, lathe, smooth, TR, triple, finishGeo, PAL, col, U } from './gfx.js';
+import { merge, lathe, smooth, TR, triple, seenAs, finishGeo, PAL, col, U } from './gfx.js';
 import { rng } from './sim.js';
 
 const W = 640, H = 800;
@@ -97,7 +97,7 @@ export class Mask {
   constructor(scene, rb, id) {
     this.rb = rb; this.id = id; this.scene = scene; const sp = this.sp = SPEC[id]; this.root = new THREE.Object3D(); scene.add(this.root);
     this.fx = { gold: 0, flash: 0, burn: 0 }; this.objs = []; this.cracked = 0; this.breaking = 0;
-    const add = (parent, geo, o = {}) => { const t = triple(geo, { key: 'boss-' + id, lineW: 1.25, ...o }); parent.add(t.group); this.objs.push(t); return t; };
+    const add = (parent, geo, o = {}) => { const t = triple(geo, { key: 'boss-' + id, lineW: 1.25, ...o }); parent.add(t.group); this.objs.push(t); seenAs(t.body.material, 1); seenAs(t.line.material, 1); return t; };
     const O = (p) => { const o = new THREE.Object3D(); p.add(o); return o; };
     this.body = O(this.root); this.skirt = O(this.body); this.chest = O(this.body); this.head = O(this.chest);
     // 도포: 주름진 치마

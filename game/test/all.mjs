@@ -1,4 +1,4 @@
 // 모든 검사를 두 묶음으로 나란히 돌린다.  npm test
 import { spawn } from 'child_process'; import path from 'path'; import { fileURLToPath } from 'url'; const dir = path.dirname(fileURLToPath(import.meta.url));
 const run = (f, ...a) => new Promise(r => { let o = ''; const t = Date.now(), c = spawn(process.execPath, [path.join(dir, f), ...a]); c.stdout.on('data', d => o += d); c.stderr.on('data', d => o += d); c.on('close', k => { console.log(k ? '실패' : '통과', f, a.join(' '), ((Date.now() - t) / 1000).toFixed(0) + '초', k ? '\n' + o : '· ' + o.trim().split('\n').pop()); r(k); }); });
-const a = await Promise.all([run('balance.mjs', '16'), run('sound.mjs'), run('keys.mjs')]), b = await Promise.all([run('play.mjs', 'solo'), run('play.mjs', 'duo'), run('play.mjs', 'watch'), run('play.mjs', 'tall'), run('flicker.mjs')]); process.exit([...a, ...b].some(Boolean) ? 1 : 0);
+const a = await Promise.all([run('balance.mjs', '16'), run('sound.mjs'), run('keys.mjs'), run('learn.mjs')]), b = await Promise.all([run('play.mjs', 'solo'), run('play.mjs', 'duo'), run('play.mjs', 'watch'), run('play.mjs', 'tall'), run('flicker.mjs')]); process.exit([...a, ...b].some(Boolean) ? 1 : 0);

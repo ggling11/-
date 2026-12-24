@@ -31,6 +31,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #sheets { display: flex; gap: 3px; margin-top: 8px; }
 #sheets i { width: 9px; height: 14px; background: var(--paper); clip-path: polygon(0 0, 100% 6%, 92% 100%, 6% 94%); }
 #sheets i.used { opacity: .22; }
+#life { margin-top: 7px; font-size: 14px; color: var(--dim); }
+#coach { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: min(860px, 94vw); padding: 11px 30px 13px; text-align: center; background: rgba(13, 11, 20, .86); clip-path: polygon(0 4px, 40% 0, 100% 5px, 99.4% 60%, 100% 100%, 52% 97%, 0 100%, .5% 45%); }
+#coach b { font: 400 30px/1.15 "Song Myung", serif; display: block; } #coach .top { display: flex; justify-content: center; align-items: center; gap: 16px; } #coach p { margin: 3px 0 0; font-size: 18px; line-height: 1.6; word-break: keep-all; } #skip { position: absolute; right: 22px; top: 20px; font-size: 15px; color: var(--dim); }
+.dots { display: flex; justify-content: center; gap: 9px; margin-top: 4px; } .dots i { width: 13px; height: 13px; border: 2px solid var(--paper); transform: rotate(45deg); opacity: .55; } .dots i.on { background: var(--paper); opacity: 1; }
+#now { position: absolute; transform: translate(-50%, -100%); font: 400 34px/1 "Song Myung", serif; white-space: nowrap; padding: 10px 18px 12px; background: rgba(13, 11, 20, .88); pointer-events: none; animation: nowp .7s ease-in-out infinite alternate; } #now kbd { font-size: 30px; }
+@keyframes nowp { to { translate: 0 -7px; } }
 #songs { position: absolute; top: 18px; right: 22px; text-align: right; color: var(--dim); font-size: 15px; line-height: 1.45; }
 #scroll { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(940px, 94vw); height: 66px; }
 #hint, #narr, #talk .line, #cards span, #name p { word-break: keep-all; }
@@ -39,7 +45,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 kbd { font: 700 .86em/1 "Gowun Batang", serif; background: var(--paper); color: var(--ink); padding: .2em .5em .22em; border-radius: 3px; margin: 0 .12em; text-shadow: none; white-space: nowrap; }
 #stamp { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 #stamp div { font: 400 clamp(64px, 13vmin, 150px)/.95 "East Sea Dokdo", "Song Myung", serif; text-align: center; opacity: 0; }
-#stamp small { display: block; font: 400 21px/1.5 "Gowun Batang", serif; margin-top: 8px; }
+#stamp .red small { color: var(--paper); }
+#stamp small { display: block; font: 400 23px/1.5 "Gowun Batang", serif; margin-top: 8px; }
 @keyframes stamp { 0% { opacity: 0; transform: scale(1.5) rotate(-3deg); } 14% { opacity: 1; transform: scale(1) rotate(-3deg); } 72% { opacity: 1; transform: scale(1.02) rotate(-3deg); } 100% { opacity: 0; transform: scale(1.04) rotate(-3deg); } }
 @keyframes fadeio { 0%, 100% { opacity: 0; } 18%, 78% { opacity: 1; } }
 .gold { color: var(--gold); } .red { color: #ff6a4c; }
@@ -88,8 +95,8 @@ kbd { font: 700 .86em/1 "Gowun Batang", serif; background: var(--paper); color: 
   #title { top: auto; bottom: 20px; transform: none; } #title p { font-size: 16px; margin-bottom: 12px; } #title h1 { margin-bottom: 6px; } .menu button { min-height: 44px; font-size: 20px; } #keys { display: none; }
   #boss { top: 58px; } #pips { max-width: 74vw; } #songs { display: none; } #cards .row { grid-template-columns: 1fr; gap: 8px; } #cards button { min-height: 0; padding: 12px 18px 14px; } #cards em { margin-top: 6px; } #cards b { font-size: 24px; } #hint { font-size: 16px; } #watch { top: auto; bottom: 92px; font-size: 17px; } #scroll { height: 54px; } #talk .line { font-size: 18px; } #credits { width: 78vw; right: 11vw; }
 }
-@media (max-height: 560px) { #scroll { height: 46px; bottom: 8px; } #hint { bottom: 60px; font-size: 17px; } #watch { top: 74px; font-size: 16px; padding: 3px 16px 4px; } #talk { bottom: 3vh; min-height: 104px; padding: 14px 24px 16px; } #talk .line { font-size: 19px; } #cards button { min-height: 0; padding: 12px 16px; } #cards b { font-size: 23px; } #cards span { font-size: 15px; } #cards em { margin-top: 5px; font-size: 14px; } #cards h2 { font-size: 21px; margin-bottom: 8px; } #title p { display: none; } #title h1 { font-size: 58px; } #keys { display: none; } .menu button { min-height: 40px; font-size: 18px; } }
-@media (prefers-reduced-motion: reduce) { #stamp div { animation-name: fadeio !important; } #floats span { animation-name: fadeio !important; } }
+@media (max-height: 560px) { #coach { bottom: 8px; padding: 6px 18px 8px; } #coach b { font-size: 22px; } #coach p { font-size: 16px; margin-top: 2px; } #life { font-size: 13px; } #scroll { height: 46px; bottom: 8px; } #hint { bottom: 60px; font-size: 17px; } #watch { top: 74px; font-size: 16px; padding: 3px 16px 4px; } #talk { bottom: 3vh; min-height: 104px; padding: 14px 24px 16px; } #talk .line { font-size: 19px; } #cards button { min-height: 0; padding: 12px 16px; } #cards b { font-size: 23px; } #cards span { font-size: 15px; } #cards em { margin-top: 5px; font-size: 14px; } #cards h2 { font-size: 21px; margin-bottom: 8px; } #title p { display: none; } #title h1 { font-size: 58px; } #keys { display: none; } .menu button { min-height: 40px; font-size: 18px; } }
+@media (prefers-reduced-motion: reduce) { #stamp div { animation-name: fadeio !important; } #floats span { animation-name: fadeio !important; } #now { animation: none; } }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" } }</script>
 </head>
@@ -97,7 +104,7 @@ kbd { font: 700 .86em/1 "Gowun Batang", serif; background: var(--paper); color: 
 <canvas id="view" aria-label="어젯밤의 나 게임 화면"></canvas>
 <div class="bar t"></div><div class="bar b"></div>
 <div id="hud" class="layer shadow" hidden>
-  <div id="nightbox"><b></b><div id="sheets" aria-label="남은 종이"></div></div>
+  <div id="nightbox"><b></b><div id="sheets" aria-label="남은 종이"></div><div id="life"></div></div>
   <div id="boss"><b></b><div id="pips"></div></div>
   <div id="songs"></div>
   <canvas id="scroll" aria-label="이 밤의 장단"></canvas>
@@ -115,6 +122,9 @@ kbd { font: 700 .86em/1 "Gowun Batang", serif; background: var(--paper); color: 
     <div class="opts"></div>
     <div id="keys"></div>
   </div>
+  <div id="coach" hidden><div class="top"><b></b><div class="dots"></div></div><p></p></div>
+  <div id="skip" hidden></div>
+  <div id="now" hidden></div>
   <div id="talk" hidden><div class="who"></div><div class="line"></div><div class="menu"></div><div id="next"></div></div>
   <div id="cards" hidden><h2></h2><div class="row"></div></div>
   <div id="credits" hidden><div id="roll"></div></div>

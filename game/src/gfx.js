@@ -143,6 +143,18 @@ export function smooth(g) { // 같은 자리 꼭짓점의 법선을 평균 낸�
   for (let i = 0; i < p.count; i++) { const v = m.get(key(i)).clone().normalize(); n.setXYZ(i, v.x, v.y, v.z); } return g;
 }
 
+// 탈이 보이는 자리는 1, 춤꾼이 보이는 자리는 2로 적어 둔다 → 탈에 가린 '지금의 나'를 그 자리에만 다시 그린다
+export const seenAs = (m, ref) => { m.stencilWrite = true; m.stencilRef = ref; m.stencilFunc = THREE.AlwaysStencilFunc; m.stencilZPass = THREE.ReplaceStencilOp; };
+export function seeThrough(t, inst) {
+  const V = `${INST} attribute vec3 color, aOut; attribute float aKind; varying vec3 vC, vN; uniform vec2 uRes; uniform float uLine; void main(){ mat4 M=modelMatrix*instanceMatrix; vec4 p=projectionMatrix*viewMatrix*M*vec4(position,1.); if(iTint.w>.01||iFx.y>.01){ gl_Position=vec4(2.,2.,2.,1.); return; } vC=aKind>.5&&aKind<1.5?iTint.rgb:color; vN=normalize(mat3(M)*normal);`;
+  const mk = (tail, fs, o) => Object.assign(new THREE.ShaderMaterial({ uniforms: U, vertexShader: V + tail + ' }', fragmentShader: fs }), { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc }, o);
+  const edge = 'vec4 q=projectionMatrix*viewMatrix*(M*vec4(position,1.)+vec4(normalize(mat3(M)*aOut)*.05,0.)); vec2 d=q.xy/q.w-p.xy/p.w; d.x*=uRes.x/uRes.y; float L=length(d); d=L>1e-5?d/L:vec2(0.); d*=uLine*1.5*(uRes.y/720.); d.x*=uRes.y/uRes.x; p.xy+=d*2./uRes.y*p.w;';
+  const far = mk(edge + ' p.z=p.w*.99999; gl_Position=p;', 'void main(){ gl_FragColor=vec4(0.); }', { colorWrite: false, depthFunc: THREE.AlwaysDepth, side: THREE.DoubleSide });
+  const rim = mk(edge + ' p.z+=.0006*p.w; gl_Position=p;', 'void main(){ gl_FragColor=vec4(1.,.97,.88,1.); }', { side: THREE.BackSide });
+  const body = mk(' gl_Position=p;', 'uniform vec3 uMoon; varying vec3 vC,vN; void main(){ gl_FragColor=vec4(vC*mix(.80,1.04,step(.05,dot(normalize(vN),normalize(uMoon)))),1.); }', {});
+  return [far, rim, body].map((m, k) => { const q = new THREE.InstancedMesh(t.body.geometry, m, inst); q.instanceMatrix = t.body.instanceMatrix; q.frustumCulled = false; q.renderOrder = .5 + k * .1; return q; });
+}
+
 // 몸·선·그림자 세 겹을 한 번에
 export function triple(geo, { inst = 0, map = null, double = false, key = '', shadow = true, lineW = 1, extra } = {}) {
   const grp = new THREE.Group(), out = { group: grp, meshes: [] };
@@ -166,7 +178,7 @@ export class Post {
   constructor(renderer) {
     this.r = renderer; this.scale = 1;
     const rt = (o = {}) => new THREE.WebGLRenderTarget(8, 8, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, ...o });
-    this.scene = rt({ samples: 4, depthBuffer: true }); this.a = rt(); this.b = rt();
+    this.scene = rt({ samples: 4, depthBuffer: true, stencilBuffer: true }); this.a = rt(); this.b = rt();
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.sc = new THREE.Scene(); this.sc.add(this.quad);
     const vs = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
     this.mBright = new THREE.ShaderMaterial({ vertexShader: vs, depthTest: false, uniforms: { t: { value: null }, px: { value: new THREE.Vector2() } }, fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv; void main(){ vec3 c=vec3(0.); for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2) c+=texture2D(t,vUv+px*vec2(i,j)).rgb; c*=.25; float w=smoothstep(.86,1.,max(c.r,max(c.g,c.b)))*smoothstep(.30,.62,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b))); gl_FragColor=vec4(c*w,1.); }` });

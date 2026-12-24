@@ -43,8 +43,8 @@ export const lastWords = (e, i) => {
 export const SONGS = {
   breath: { name: '같은 숨', desc: '받는 순간과 치는 순간이 조금 어긋나도 완벽한 합이 된다.', mods: { perfect: 8 } },
   gong: { name: '긴 징', desc: '틈이 반 박 더 열려 있다.', mods: { gapExact: 24, gapNorm: 26 } },
-  drum: { name: '넓은 소고', desc: '받을 수 있는 때가 앞뒤로 넓어진다.', mods: { recvWin: 6, exactWin: 4 } },
-  fold2: { name: '두 겹 종이', desc: '밤마다 한 번은 맞아도 찢어지기만 한다.', mods: { extraLife: 1 } },
+  drum: { name: '넓은 소고', desc: '받을 수 있는 때가 앞뒤로 넓어진다.', mods: { recvWin: 6, exactWin: 4, late: 3 } },
+  fold2: { name: '두 겹 종이', desc: '겉종이가 한 겹 더 생긴다. 한 대를 더 버틴다.', mods: { extraLife: 1 } },
   greet: { name: '마중', desc: '구해 낸 내가 금을 하나 더 낸다.', mods: { rescueBonus: 1 } },
   chain: { name: '이어치기', desc: '완벽한 합이 세 번 이어질 때마다 금이 둘 더 간다.', mods: { chainBonus: 2 } },
   step: { name: '그늘 걸음', desc: '더 멀리 비켜서고, 비켜서는 동안 그늘이 닿지 않는다.', mods: { dash: 3, dashIF: 5 } },
@@ -78,11 +78,22 @@ export const LAST = {
   night: ['탈을 도로 품에 넣었다.', '달은 아직 그 자리에 있다.', '구경꾼들이 다시 앉는다.'],
 };
 
+// 배우기. {recv} 같은 자리에는 지금 쓰는 손에 맞는 키가 들어간다
+export const LEARN = {
+  walk: ['걷기', '흰 고리를 하나씩 밟는다. {move}'],
+  recv: ['받기', '붉은 원이 다 찰 때 {recv}. 발밑으로 좁아지는 고리가 때를 알려 준다.'],
+  strike: ['치기', '하얀 쪽이 어젯밤의 나다. 저 내가 받으면 맞은편에 금빛 틈이 열린다.<br>그 안에 서서 {strike}.'],
+  rescue: ['구하기', '×는 어젯밤의 내가 죽은 자리다. 그 위에 서서 대신 {recv}.<br>살아난 내가 틈을 친다.'],
+  shade: ['비키기', '보라 빗금은 받을 수 없다. 걸어서 밖으로 나가거나 {dash}로 빠져나간다.'],
+  done: ['됐다. 이제 진짜 탈이 온다.', '첫 밤은 어차피 못 이긴다. 받아 두기만 해라.', '내일의 네가 그걸 보고 칠 테니.'],
+  early: '{s}초 일찍 눌렀다', none: '받기를 누르지 않았다', shadeHit: '보라 빗금은 받을 수 없다', lateHit: '한발 늦게 눌렀다', again: '밤을 되감는다. 다시.',
+};
+
 export const HINT = {
-  move: '붉은 자리는 받을 수 있다. 닿기 직전에 {recv}',
+  move: '첫 밤은 받아 두기만 하면 된다. 내일의 내가 칠 것이다. {recv}',
   opened: '틈이 저편에 열렸다. 혼자서는 닿지 않는다.',
-  echo: '어젯밤의 내가 저기 있다. 어젯밤과 똑같이 춘다.',
-  strike: '저 내가 받는 순간, 반대편에서 {strike}',
+  echo: '흰 종이가 어젯밤의 나다. 저 내가 받을 때 금빛 부채꼴에 서서 {strike}',
+  strike: '금빛 부채꼴에 서서, 저 내가 받는 순간 {strike}',
   rescue: '× 자리에서 어젯밤의 내가 죽는다. 그 자리에 서서 대신 {recv}',
   saved: '죽었어야 할 내가 살아나 틈을 쳤다.',
   shade: '보라 빗금은 받을 수 없다. 자리를 비우거나 {dash}',

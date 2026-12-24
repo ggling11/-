@@ -33,8 +33,12 @@ export class UI {
 
   hud(S, songs) {
     $('#nightbox b').textContent = nth(S.night) + ' 밤'; $('#boss b').textContent = S.def.name; const el = $('#sheets'); const tot = S.def.sheets + S.m.sheets; el.textContent = ''; for (let i = 0; i < tot; i++) { const s = document.createElement('i'); if (i >= S.sheets) s.className = 'used'; el.append(s); }
-    el.setAttribute('aria-label', `남은 종이 ${S.sheets}장`); $('#songs').textContent = ''; for (const s of songs) { const d = document.createElement('div'); d.textContent = s; $('#songs').append(d); } const p = $('#pips'); p.textContent = ''; for (let i = 0; i < S.need; i++) p.append(document.createElement('i')); this.pipN = -1; this.pips(S);
+    el.setAttribute('aria-label', `남은 종이 ${S.sheets}장`); this.lifeN = null; this.life(S); $('#songs').textContent = ''; for (const s of songs) { const d = document.createElement('div'); d.textContent = s; $('#songs').append(d); } const p = $('#pips'); p.textContent = ''; for (let i = 0; i < S.need; i++) p.append(document.createElement('i')); this.pipN = -1; this.pips(S);
   }
+  // 남은 밤과 겉종이(맞아도 한 번은 버티는 겹)
+  life(S) { const L = S.live.map(b => b.st === 5 ? -1 : b.life), k = L.join() + S.sheets; if (k === this.lifeN) return; this.lifeN = k; const w = n => n < 0 ? '쓰러짐' : n ? `겉종이 ${n}겹` : '겉종이 찢어짐'; $('#life').textContent = `남은 밤 ${S.sheets}` + (L.length > 1 ? ` · 1P ${w(L[0])} · 2P ${w(L[1])}` : L.length ? ` · ${w(L[0])}` : ''); }
+  coach(t, line, n, goal) { const c = $('#coach'), k = $('#skip'); k.hidden = !t; if (!t) { c.hidden = true; return; } c.hidden = false; k.innerHTML = `${this.in.label('fold')} 건너뛰기`; c.querySelector('b').textContent = t; c.querySelector('p').innerHTML = line.replace(/\{(\w+)\}/g, (_, a) => this.in.label(a)); const d = c.querySelector('.dots'); d.textContent = ''; for (let i = 0; i < goal; i++) { const e = document.createElement('i'); if (i < n) e.className = 'on'; d.append(e); } }
+  now(a, x, y) { const e = $('#now'); if (!a) { e.hidden = true; this.nowA = null; return; } if (this.nowA !== a) { this.nowA = a; e.innerHTML = '지금 ' + this.in.label(a); } e.hidden = false; e.style.left = x + 'px'; e.style.top = y + 'px'; }
   pips(S) { const was = S.plan.cracks || 0, k = S.cracks * 1000 + was; if (k === this.pipN) return; this.pipN = k;[...$('#pips').children].forEach((e, i) => { e.className = i < S.cracks ? 'on' : i < was ? 'was' : ''; }); }
 
   // 두루마리: 이 밤의 장단 전체. ○ 어제의 내가 받는다 / × 어제의 내가 죽는다 / ◆ 합
