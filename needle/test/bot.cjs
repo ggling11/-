@@ -2,7 +2,7 @@
 const NH = require('../js/engine.js'); require('../js/content.js');
 const makeBot = require('./botcore.js');
 const E = NH.E, C = NH.C;
-const { best, actions, evalState } = makeBot(NH);
+const { best, actions, evalState, opt } = makeBot(NH);
 function playBattle(s, policy) {
   E.advance(s);
   let guard = 0;
@@ -14,4 +14,4 @@ function playBattle(s, policy) {
   }
   return s;
 }
-module.exports = { NH, E, C, best, playBattle, actions, evalState };
+module.exports = { NH, E, C, best, playBattle, actions, evalState, opt };

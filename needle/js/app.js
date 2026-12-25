@@ -6,12 +6,30 @@
   const $ = (id) => document.getElementById(id);
   const SCREENS = ['title', 'intro', 'select', 'map', 'battle', 'reward', 'rest', 'end'];
   const THEME = { gate: 'ember', alley: 'brass', swing: 'dusk', belfry: 'frost', lefthand: 'grasp' };
-  const SAVE = 'nighthand.save.v2', TIPS = 'nighthand.tips.v1', PREF = 'nighthand.pref.v1';
-  const SAVE_V = 2; // 규칙이 바뀌면 올린다: 옛 저장으로 전투 중간을 잇지 않게
+  const SAVE = 'nighthand.save.v3', TIPS = 'nighthand.tips.v1', PREF = 'nighthand.pref.v1';
+  const SAVE_V = 3; // 규칙이 바뀌면 올린다: 옛 저장으로 전투 중간을 잇지 않게
 
   let cur = 'title', run = null, rewards = null, picks = [], focus = 'noeul', battle = null;
   let titleTimer = 0, titleIdx = 0, mapRaf = 0, tips = {}, restMode = false, roadRaf = 0;
   let pups = {}; // 숨 쉬는 큰 그림들
+  let pref = {};
+  // 걸음 규칙 두 가지: 처음 판(아군이 막는다)과 그다음 판(자리를 바꾼다). 언제든 바꿀 수 있다.
+  const MOVES = {
+    swap: '자리 바꿈: 아군이 선 칸으로 걸으면 자리를 바꾼다. 바늘 칸에 들어온 아이가 그 자리에서 바로 움직인다.',
+    block: '막힘: 아군이 선 칸으로는 걸을 수 없다. 돌아가거나, 다른 수를 둔다. (처음 판의 규칙)',
+  };
+  const moveRule = () => (pref.move === 'block' ? 'block' : 'swap');
+  function syncMove() {
+    const m = moveRule();
+    document.querySelectorAll('.mv button').forEach((b) => b.classList.toggle('on', b.dataset.mv === m));
+    document.querySelectorAll('.mv-note').forEach((n) => { n.textContent = MOVES[m]; });
+  }
+  function setMove(m) {
+    pref.move = m === 'block' ? 'block' : 'swap'; store.set(PREF, pref);
+    if (run) run.move = pref.move;
+    if (battle) { battle.move = pref.move; B.refresh(); }
+    syncMove();
+  }
 
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
@@ -39,6 +57,7 @@
   function resume(b) {
     if (!b || b.v !== SAVE_V || !b.run) return false;
     run = b.run; rewards = b.rewards || null; restMode = !!b.restMode;
+    run.move = moveRule(); if (b.battle) b.battle.move = run.move; // 걸음 규칙은 지금 골라 둔 것을 따른다
     if (b.at === 'battle') toBattle(b.battle || null);
     else if (b.at === 'reward' && rewards) toReward();
     else if (b.at === 'rest') toRest();
@@ -68,18 +87,20 @@
     show('select');
     if (!picks.length) picks = ['noeul', 'chalna', 'dalmuri']; // 처음엔 다루기 쉬운 셋을 미리 골라 둔다
     const row = $('sel-row');
-    row.innerHTML = C.heroOrder.map((k) => '<button type="button" class="pick" data-k="' + k + '" aria-label="' + C.heroes[k].name + '"><img src="art/' + k + '-face.webp" alt=""></button>').join('');
+    row.innerHTML = C.heroOrder.map((k) => '<button type="button" class="pick" data-k="' + k + '" aria-label="' + C.heroes[k].name + (C.heroes[k].rank === 'S' ? ' (S급)' : '') + '"><img src="art/' + k + '-face.webp" alt=""></button>').join('');
     renderSelect();
   }
   function renderSelect() {
     const d = C.heroes[focus];
     pups.select.set('art/' + focus + '.webp');
-    $('sel-info').innerHTML = '<p class="ti">' + d.title + ' · 체력 ' + d.hp + '</p><h3>' + d.name + '</h3><p class="bl">' + d.blurb + '</p>' +
+    const at = d.skill.at.map((h) => D.ROMAN[h % 12] + '시').join('·');
+    $('sel-info').innerHTML = '<p class="ti">' + (d.rank === 'S' ? '<i class="rk">S급</i>' : '') + d.title + ' · 체력 ' + d.hp + '</p><h3>' + d.name + '</h3><p class="bl">' + d.blurb + '</p>' +
       '<div class="ab"><b>베기 · ' + d.strike.name + '</b>' + d.strike.desc + '</div>' +
-      '<div class="ab sk"><b>기술 · ' + d.skill.name + ' <span class="dim" style="font-weight:600;font-size:12px">대기 ' + d.skill.cd + '바퀴</span></b>' + d.skill.desc + '</div>';
+      '<div class="ab sk"><b>기술 · ' + d.skill.name + ' <span class="dim" style="font-weight:600;font-size:12px">' + at + '에 돌아온다</span></b>' + d.skill.desc + '</div>' +
+      (d.rank === 'S' ? '<div class="ab hk"><b>해킹 · S급</b>태엽으로 건다. 차례는 쓰지 않는다. ' + C.hackOrder.map((k) => C.hacks[k].name + ' ' + C.hacks[k].cost).join(' · ') + '</div>' : '');
     Array.from($('sel-row').children).forEach((el) => {
       const k = el.dataset.k, i = picks.indexOf(k);
-      el.className = 'pick' + (k === focus ? ' focus' : '') + (i >= 0 ? ' in' : '');
+      el.className = 'pick' + (k === focus ? ' focus' : '') + (i >= 0 ? ' in' : '') + (C.heroes[k].rank === 'S' ? ' s' : '');
       el.dataset.n = i >= 0 ? i + 1 : '';
     });
     $('sel-n').textContent = picks.length + ' / 3';
@@ -169,12 +190,15 @@
           s.log = []; save();
           const any = Object.keys(th.byId).some((id) => { const u = E.unit(s, +id); return u && u.side === 'hero'; });
           return tip('touch', '큰바늘이 닿은 아이가 움직인다. 빛나는 칸을 눌러 수를 고르고, 같은 칸을 한 번 더 눌러 둔다.')
+            || (L.rc && tip('rc', '태엽이 절반 넘게 감겼다. 수를 고른 뒤 ‘끊기’를 누르면 태엽 절반을 쓰고, 그 수를 둔 자리에서 한 번 더 움직인다. 바늘은 가지 않는다.'))
+            || (L.hack && L.hack.some((h) => h.ok) && tip('hack', 'S급은 태엽으로 적을 해킹한다. 태엽 줄 옆의 ‘해킹’을 누르고, 걸 것과 적을 고른다. 차례는 쓰지 않는다. 건 다음 똑딱부터 켜진다.'))
+            || (!L.skill.ready && tip('mark', '쓴 기술은 제 시각에 돌아온다. 테 바깥에서 밝게 뛰는 얼굴이 그 자리다. 큰바늘이 거기 닿으면 돌아온다.'))
             || (L.step.swaps.length && tip('swap', '아군이 선 칸으로 걸으면 자리를 바꾼다. 바늘 칸에 들어온 아이가 그 자리에서 바로 움직인다.'))
             || (s.graspClosed && tip('age', '손아귀가 닫혔다. 바퀴마다 아이들이 한 번씩 늙고 1 피해를 입는다. 세 번째에는 재가 된다. 위쪽에 다음에 올 일이 적혀 있다.'))
             || (s.events.some((e) => e.rot > s.rot) && tip('quirk', '이 방의 시계는 변덕을 부린다. 위쪽 딱지를 누르면 언제 무슨 일이 벌어지는지 나온다. 붉은 숫자에는 이미 셈해져 있다.'))
             || (!L.strike.targets.length && L.step.targets.length && tip('step', '시계 방향(금빛 화살)으로 걸으면 바늘이 곧 다시 닿아 한 번 더 움직인다. 거슬러 걸으면 이번 바퀴 차례가 끝난다.'))
             || (any && tip('threat', '붉은 숫자는 아이들이 가만히 있을 때 한 바퀴 안에 그 칸에 떨어질 피해다. 수를 고르면 그 뒤의 앞날로 바뀐다.'))
-            || (L.hour && tip('hour', '정각이다. 작은바늘이 가리키는 칸에서 움직이는 아이는 피해가 2배가 되고 기술 대기가 풀린다.'))
+            || (L.hour && tip('hour', '정각이다. 작은바늘이 가리키는 칸에서 움직이는 아이는 피해가 2배가 되고 쓴 기술이 바로 돌아온다.'))
             || (s.boss && tip('boss', '손가락 다섯을 모두 펴면 이긴다. 손가락끼리는 서로 다치지 않는다. 셋이 남으면 손이 큰바늘을 붙잡기 시작한다.'))
             || '';
         },
@@ -267,8 +291,10 @@
   function openRules() { A.ui(); $('rules').hidden = false; }
   function boot(data) {
     tips = store.get(TIPS) || {};
-    const pref = store.get(PREF) || {};
+    pref = store.get(PREF) || {};
     A.setMute(!!pref.mute);
+    syncMove();
+    document.addEventListener('click', (ev) => { const b = ev.target.closest('.mv button'); if (!b) return; A.init(); A.ui(); setMove(b.dataset.mv); });
     B.mount();
     pups = { title: D.Puppet($('t-art'), { fade: 0.08 }), select: D.Puppet($('sel-art'), { fade: 0.34 }), end: D.Puppet($('end-art'), { align: 'left', alpha: 0.9 }) };
     $('b-snd').style.opacity = pref.mute ? 0.4 : 1;
@@ -281,7 +307,7 @@
     $('b-intro').onclick = () => { A.ui(); toSelect(); };
     $('sel-row').addEventListener('click', (ev) => { const b = ev.target.closest('.pick'); if (!b) return; const k = b.dataset.k; if (focus === k) togglePick(k); else { focus = k; A.ui(); renderSelect(); } });
     $('b-toggle').onclick = () => togglePick(focus);
-    $('b-go').onclick = () => { if (picks.length !== 3) return; A.select(); run = Run.start(picks, (Date.now() % 100000) + 1); toMap(); };
+    $('b-go').onclick = () => { if (picks.length !== 3) return; A.select(); run = Run.start(picks, (Date.now() % 100000) + 1); run.move = moveRule(); toMap(); };
     $('b-enter').onclick = () => { A.select(); const n = Run.node(run); if (n.kind === 'rest') { toRest(); return; } const k = Run.road(run); if (k) openRoad(k); else toBattle(null); };
     $('road-cards').addEventListener('click', (ev) => { const c = ev.target.closest('.card'); if (!c || c.disabled) return; A.select(); answerRoad(+c.dataset.i); });
     $('b-road-go').onclick = () => { A.select(); $('road').hidden = true; toBattle(null); };
@@ -295,7 +321,7 @@
       if (+c.dataset.i === 0) { Run.take(run, { type: 'heal', n: 3 }); Run.next(run); toMap(); }
       else { rewards = Run.rewards(run).filter((r) => r.type !== 'heal'); restMode = true; toReward(); }
     });
-    $('b-snd').onclick = () => { A.init(); const m = !A.muted; A.setMute(m); store.set(PREF, { mute: m }); $('b-snd').style.opacity = m ? 0.4 : 1; if (!m) A.music(true); };
+    $('b-snd').onclick = () => { A.init(); const m = !A.muted; A.setMute(m); pref.mute = m; store.set(PREF, pref); $('b-snd').style.opacity = m ? 0.4 : 1; if (!m) A.music(true); };
     $('b-title').onclick = () => { A.ui(); toTitle(); };
     $('b-again').onclick = () => { A.init(); A.music(true); A.ui(); picks = run ? run.party.map((p) => p.key) : []; run = null; toSelect(); };
 
@@ -303,7 +329,7 @@
     if (!(data && data.v === SAVE_V && resume(data))) toTitle();
   }
 
-  NH.app = { toTitle, toSelect, toMap, toBattle, get run() { return run; }, get screen() { return cur; }, setPicks(p) { picks = p.slice(); focus = p[0] || focus; if (cur === 'select') renderSelect(); } };
+  NH.app = { toTitle, toSelect, toMap, toBattle, setMove, get move() { return moveRule(); }, get run() { return run; }, get screen() { return cur; }, setPicks(p) { picks = p.slice(); focus = p[0] || focus; if (cur === 'select') renderSelect(); } };
   const hot = root.claude && root.claude.hot;
   if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
 })(typeof globalThis !== 'undefined' ? globalThis : this);

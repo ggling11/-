@@ -13,7 +13,7 @@
   /* ================= 아이들 ================= */
   C.heroes = {
     noeul: {
-      key: 'noeul', name: '노을', title: '시침의 대검', hp: 7, hue: 'crimson',
+      key: 'noeul', rank: 'A', name: '노을', title: '시침의 대검', hp: 7, hue: 'crimson',
       blurb: '가장 무거운 바늘. 벤 것을 밀어내 자리와 차례를 함께 빼앗는다.',
       strike: {
         name: '내려베기', short: '옆 칸 3 피해, 한 칸 밀어냄',
@@ -27,7 +27,7 @@
         },
       },
       skill: {
-        name: '노을 가르기', cd: 2, short: '시계 방향 세 칸에 2 피해',
+        name: '노을 가르기', at: [6], short: '시계 방향 세 칸에 2 피해',
         desc: '시계 방향으로 이어진 세 칸을 한꺼번에 벤다. 각 2 피해. 그 안에 선 아군도 맞는다.',
         targets: (s, u) => { const a = [1, 2, 3].map((o) => mod(u.pos + o)); return a.some((sl) => foeAt(s, sl)) ? a : []; },
         area: (s, u) => [1, 2, 3].map((o) => mod(u.pos + o)),
@@ -36,7 +36,7 @@
     },
 
     choseung: {
-      key: 'choseung', name: '초승', title: '두 자루의 달', hp: 6, hue: 'gold',
+      key: 'choseung', rank: 'A', name: '초승', title: '두 자루의 달', hp: 6, hue: 'gold',
       blurb: '양쪽을 한 번에 벤다. 자리를 바꿔 남의 차례를 훔친다.',
       strike: {
         name: '엇베기', short: '양옆 같은 거리 두 칸에 2 피해',
@@ -50,7 +50,7 @@
         run(s, u, t, c) { const d = dist(u.pos, t); [mod(u.pos + d), mod(u.pos - d)].forEach((sl) => { const x = E.unitAt(s, sl); if (x) E.damage(s, x, c.dmg(2), u); }); },
       },
       skill: {
-        name: '달돌이', cd: 2, short: '세 칸 안의 누구와든 자리 바꿈',
+        name: '달돌이', at: [8], short: '세 칸 안의 누구와든 자리 바꿈',
         desc: '세 칸 안에 있는 아무와 자리를 바꾼다. 적이면 1 피해. 바늘 앞의 적을 바늘 뒤로 보내면 그 적은 이번 바퀴 차례를 잃는다.',
         targets: (s, u) => s.units.filter((o) => o.alive && o !== u && dist(o.pos, u.pos) <= 3).map((o) => o.pos),
         area: one,
@@ -59,7 +59,7 @@
     },
 
     chalna: {
-      key: 'chalna', name: '찰나', title: '초침의 세검', hp: 5, hue: 'plum',
+      key: 'chalna', rank: 'A', name: '찰나', title: '초침의 세검', hp: 5, hue: 'plum',
       blurb: '쓰러뜨리면 그 자리로 파고든다. 시계 방향으로 이으면 멈추지 않는다.',
       strike: {
         name: '찌르기', short: '옆 칸 2 피해, 쓰러뜨리면 파고듦',
@@ -68,7 +68,7 @@
         run(s, u, t, c) { const o = E.unitAt(s, t); if (!o) return; E.damage(s, o, c.dmg(2), u); if (!o.alive && u.alive) E.move(s, u, t, 'lunge'); },
       },
       skill: {
-        name: '앞지르기', cd: 2, short: '앞의 무리를 뛰어넘으며 각 2 피해',
+        name: '앞지르기', at: [3, 9], short: '앞의 무리를 뛰어넘으며 각 2 피해',
         desc: '시계 방향으로 붙어 선 무리를 뛰어넘어 첫 빈칸에 선다. 뛰어넘은 적마다 2 피해. 아군은 다치지 않는다.',
         land(s, u) { let k = 1; while (k <= 5 && E.unitAt(s, u.pos + k)) k++; return k >= 2 && k <= 5 && !E.unitAt(s, u.pos + k) ? k : 0; },
         targets(s, u) { const k = this.land(s, u); return k ? [mod(u.pos + k)] : []; },
@@ -82,7 +82,7 @@
     },
 
     jaturi: {
-      key: 'jaturi', name: '자투리', title: '꼬마와 큰 칼', hp: 5, hue: 'gold',
+      key: 'jaturi', rank: 'A', name: '자투리', title: '꼬마와 큰 칼', hp: 5, hue: 'gold',
       blurb: '칼을 하늘로 던져 둔다. 바늘이 그 칸에 닿는 순간 떨어진다.',
       strike: {
         name: '콩', short: '옆 칸 2 피해',
@@ -91,7 +91,7 @@
         run(s, u, t, c) { const o = E.unitAt(s, t); if (o) E.damage(s, o, c.dmg(2), u); },
       },
       skill: {
-        name: '쾅', cd: 2, short: '고른 칸에 예약, 바늘이 닿으면 5 피해',
+        name: '쾅', at: [11], short: '고른 칸에 예약, 바늘이 닿으면 5 피해',
         desc: '아무 칸이나 하나 고른다. 큰바늘이 그 칸에 닿는 순간 칼이 떨어져 5 피해, 양옆 칸에 1 피해. 그 칸의 적은 움직이기 전에 맞는다. 아군도 맞는다.',
         targets: (s, u) => { const a = []; for (let i = 1; i < 12; i++) a.push(mod(u.pos + i)); return a; },
         area: (s, u, t) => [mod(t - 1), t, mod(t + 1)],
@@ -100,7 +100,7 @@
     },
 
     saebyeok: {
-      key: 'saebyeok', name: '새벽', title: '회중시계', hp: 5, hue: 'blue',
+      key: 'saebyeok', rank: 'S', name: '새벽', title: '회중시계', hp: 5, hue: 'blue',
       blurb: '큰바늘을 되돌린다. 방금 움직인 아이들이 한 번 더 움직인다.',
       strike: {
         name: '시곗줄', short: '두 칸 안의 적 2 피해',
@@ -110,7 +110,7 @@
         run(s, u, t, c) { const o = E.unitAt(s, t); if (o) E.damage(s, o, c.dmg(2), u); },
       },
       skill: {
-        name: '되감기', cd: 2, short: '큰바늘을 세 칸 되돌림',
+        name: '되감기', at: [4], short: '큰바늘을 세 칸 되돌림',
         desc: '큰바늘을 세 칸 되돌린다. 바늘이 다시 지나오며 뒤쪽 두 칸의 유닛과 새벽 자신이 한 번 더 움직인다. 그 자리에 적이 있으면 적도 한 번 더 움직인다.',
         targets: (s, u) => [u.pos],
         area: (s, u) => [mod(u.pos - 2), mod(u.pos - 1), u.pos],
@@ -119,7 +119,7 @@
     },
 
     dalmuri: {
-      key: 'dalmuri', name: '달무리', title: '바늘 화살', hp: 5, hue: 'plum',
+      key: 'dalmuri', rank: 'S', name: '달무리', title: '바늘 화살', hp: 5, hue: 'plum',
       blurb: '문자판을 가로질러 쏜다. 맞힌 적의 다음 차례를 멈춘다.',
       strike: {
         name: '쏘기', short: '세 칸 넘게 떨어진 적 2 피해, 정반대면 3',
@@ -129,7 +129,7 @@
         run(s, u, t, c) { const o = E.unitAt(s, t); if (o) E.damage(s, o, c.dmg(dist(u.pos, t) === 6 ? 3 : 2), u, 'shot'); },
       },
       skill: {
-        name: '멈춤 살', cd: 2, short: '아무 적 1 피해, 다음 차례를 멈춤',
+        name: '멈춤 살', at: [12], short: '아무 적 1 피해, 다음 차례를 멈춤',
         desc: '어디에 있든 적 하나를 맞혀 1 피해를 주고 멈춘다. 멈춘 적은 다음 차례를 건너뛴다.',
         targets: (s) => E.enemies(s).map((o) => o.pos),
         area: one,
@@ -149,7 +149,7 @@
 
   C.enemies = {
     rust: {
-      name: '녹벌레', hp: 2, tier: 1,
+      name: '녹벌레', dmg: 1, hp: 2, tier: 1,
       lore: '멈춘 시간에 슨 녹. 가까운 아이에게 기어가 문다.',
       plan(s, u) {
         const h = nearestHero(s, u); if (!h) return null;
@@ -159,7 +159,7 @@
       },
     },
     cog: {
-      name: '톱니', hp: 4, tier: 2,
+      name: '톱니', dmg: 2, hp: 4, tier: 2,
       lore: '바늘을 타고 구른다. 빈칸이 이어지는 한 멈추지 않고, 부딪힌 아이를 간다.',
       plan(s, u) {
         const o = E.unitAt(s, u.pos + 1);
@@ -169,7 +169,7 @@
       },
     },
     pend: {
-      name: '추', hp: 3, tier: 2,
+      name: '추', dmg: 2, hp: 3, tier: 2,
       lore: '제자리에서 흔들린다. 한 번은 세 칸 앞을, 한 번은 세 칸 뒤를 친다. 그 자리에 누가 있든.',
       plan(s, u) {
         const off = u.phase % 2 === 0 ? 3 : -3;
@@ -177,7 +177,7 @@
       },
     },
     cuckoo: {
-      name: '뻐꾸기', hp: 2, tier: 2,
+      name: '뻐꾸기', dmg: 2, hp: 2, tier: 2,
       lore: '아이가 선 자리를 노려 둔다. 차례가 오면 그 칸에 누가 있든 쫀다.',
       plan(s, u) {
         const hs = E.heroes(s); if (!hs.length) return null;
@@ -186,7 +186,7 @@
       },
     },
     bell: {
-      name: '종', hp: 6, tier: 3,
+      name: '종', dmg: 2, hp: 7, tier: 3,
       lore: '한 번 숨을 고르고, 한 번 운다. 울면 두 칸 안의 모두가 다친다.',
       plan(s, u) {
         if (u.phase % 2 === 0) return { k: 'idle', name: '숨 고르기', text: '다음 차례에 운다.' };
@@ -198,12 +198,12 @@
        검지와 소지는 양쪽 길목을 지키고, 중지는 아이 하나를 노리고, 약지는 끌어당기고, 엄지는 한 번 들고 한 번 누른다.
        전부 미리 보이고, 전부 피할 길이 있다. */
     index: {
-      name: '검지', hp: 5, tier: 4, kin: 'hand', finger: 1,
+      name: '검지', dmg: 2, hp: 6, tier: 4, kin: 'hand', finger: 1,
       lore: '반시계 쪽 길목을 할퀸다.',
       plan: () => ({ k: 'hit', name: '할퀴기', offs: [-1, -2], dmg: 2, text: '반시계 방향 두 칸을 2 피해로 할퀸다.' }),
     },
     middle: {
-      name: '중지', hp: 6, tier: 4, kin: 'hand', finger: 2,
+      name: '중지', dmg: 2, hp: 7, tier: 4, kin: 'hand', finger: 2,
       lore: '아이가 선 자리를 가리켜 둔다. 차례가 오면 그 칸을 찌른다.',
       plan(s, u) {
         const hs = E.heroes(s); if (!hs.length) return null;
@@ -212,7 +212,7 @@
       },
     },
     ringf: {
-      name: '약지', hp: 5, tier: 4, kin: 'hand', finger: 3,
+      name: '약지', dmg: 1, hp: 6, tier: 4, kin: 'hand', finger: 3,
       lore: '가장 가까운 아이를 감아 끌어당긴다.',
       plan(s, u) {
         const h = nearestHero(s, u); if (!h) return null;
@@ -220,12 +220,12 @@
       },
     },
     pinky: {
-      name: '소지', hp: 4, tier: 4, kin: 'hand', finger: 4,
+      name: '소지', dmg: 1, hp: 5, tier: 4, kin: 'hand', finger: 4,
       lore: '시계 쪽 길목을 할퀸다. 다섯 가운데 가장 여리다.',
       plan: () => ({ k: 'hit', name: '할퀴기', offs: [1, 2], dmg: 1, text: '시계 방향 두 칸을 1 피해로 할퀸다.' }),
     },
     thumb: {
-      name: '엄지', hp: 8, tier: 4, kin: 'hand', finger: 0,
+      name: '엄지', dmg: 3, hp: 10, tier: 4, kin: 'hand', finger: 0,
       lore: '한 번 들고, 한 번 누른다. 누르면 두 칸 안의 모두가 다친다.',
       plan(s, u) {
         if (u.phase % 2 === 0) return { k: 'idle', name: '치켜들기', text: '다음 차례에 짓누른다.' };
@@ -264,9 +264,18 @@
       quirks: [{ rot: 3, k: 'slip', dir: 1 }],
       enemies: [{ k: 'bell', pos: 3 }, { k: 'cuckoo', pos: 10 }, { k: 'cuckoo', pos: 6 }, { k: 'cog', pos: 11 }, { k: 'rust', pos: 2 }, { k: 'pend', pos: 9 }] },
     { id: 'lefthand', hour: 6, kind: 'battle', boss: true, name: '왼손', line: '시계를 쥔 손가락은 다섯. 하나씩 편다.',
-      hourStart: 3, graspIn: 7, heroes: [4, 6, 9],
+      hourStart: 3, graspIn: 6, heroes: [4, 6, 9],
       enemies: [{ k: 'index', pos: 11 }, { k: 'middle', pos: 0 }, { k: 'ringf', pos: 1 }, { k: 'pinky', pos: 2 }, { k: 'thumb', pos: 7 }] },
   ];
+
+  /* ================= 해킹 (S급) =================
+     태엽을 써서 건다. 차례는 쓰지 않는다. 올린 순서대로 한 똑딱에 하나씩 켜진다. 한 적에게 넷까지. */
+  C.hacks = {
+    rust: { name: '녹 옮기기', cost: 20, left: 2, short: '바늘이 닿을 때마다 1 피해, 두 번', text: '그 적은 큰바늘이 닿을 때마다 움직이기 전에 1 피해를 입는다. 두 번.' },
+    glitch: { name: '결 흐트리기', cost: 25, span: 12, short: '한 바퀴 동안 받는 피해 +1', text: '켜진 뒤 한 바퀴 동안 그 적이 받는 피해가 1씩 는다.' },
+    turn: { name: '오작동', cost: 50, left: 1, short: '다음 수를 가장 가까운 제 편에게', text: '그 적의 다음 수가 아이들이 아니라 가장 가까운 다른 적에게 간다. 한 몸인 손가락끼리도 가리지 않는다.' },
+  };
+  C.hackOrder = ['rust', 'glitch', 'turn'];
 
   /* ================= 시계의 변덕 ================= */
   // 전투 안에서 정해진 바퀴에 벌어지는 일. 처음부터 보이고, 앞날 미리 보기에도 들어간다.
@@ -323,14 +332,14 @@
     crackedglass: { name: '금 간 유리', text: '적은 정각에 서도 강해지지 않는다.' },
     sidehand: { name: '곁바늘', text: '시계 방향으로 걸은 다음의 베기는 피해 +1.' },
     backshoes: { name: '거꾸로 신', text: '전투마다 아이 하나당 한 번, 거슬러 걸어도 바늘이 다시 닿는다.' },
-    secondoil: { name: '초침 기름', text: '적을 쓰러뜨린 아이는 기술 대기가 1 줄어든다.' },
+    secondoil: { name: '초침 기름', text: '적을 쓰러뜨린 아이의 기술은 제 시각을 기다리지 않고 바로 돌아온다.' },
     crackedbell: { name: '깨진 종', text: '손아귀가 닫힌 뒤의 피해를 적도 함께 입는다.' },
     snack: { name: '새참', text: '전투가 끝날 때마다 모두 1 회복한다.' },
   };
   C.upgrades = {
     edge: { name: '날 갈기', text: (h) => h + '의 베기 피해 +1.', apply(p) { p.atk = (p.atk || 0) + 1; } },
     spring: { name: '태엽 감기', text: (h) => h + '의 최대 체력 +2, 그만큼 회복.', apply(p) { p.max += 2; p.hp = Math.min(p.max, p.hp + 2); } },
-    oil: { name: '기름칠', text: (h) => h + '의 기술 대기 -1.', apply(p) { p.cdr = (p.cdr || 0) + 1; }, ok: (p) => (p.cdr || 0) < 1 },
+    oil: { name: '기름칠', text: (h) => h + '의 기술이 제 시각의 맞은편에서도 돌아온다.', apply(p) { p.cdr = (p.cdr || 0) + 1; }, ok: (p) => (p.cdr || 0) < 1 },
   };
 
   /* ================= 밤(런) ================= */
@@ -346,7 +355,7 @@
   Run.node = (run) => C.night[run.node];
   Run.battle = function (run) {
     const enc = C.night[run.node];
-    return E.createBattle(enc, run.party, run.relics, (run.seed * 7919 + run.node * 104729) | 0, { quest: run.quest || null, graspDelta: run.graspDelta || 0 });
+    return E.createBattle(enc, run.party, run.relics, (run.seed * 7919 + run.node * 104729) | 0, { quest: run.quest || null, graspDelta: run.graspDelta || 0, move: run.move });
   };
   // 이번 시간으로 가는 길에 아직 만나지 않은 이가 있으면 그 열쇠를 돌려준다.
   Run.road = function (run) {

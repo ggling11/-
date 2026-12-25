@@ -9,7 +9,7 @@
     gold: '#e9a53c', goldL: '#ffd98a', goldD: '#9a5a1c', goldDD: '#4d2a0d',
     cream: '#fff3dc', crim: '#c62b40', crimD: '#6e1226', crimL: '#ff6f61',
     plum: '#5a3fa6', plumD: '#2a1b5c', plumDD: '#140c30', lilac: '#b7a2ff',
-    blue: '#4f6fe0', sky: '#9cc8ff',
+    blue: '#4f6fe0', sky: '#9cc8ff', mint: '#7ff0c8',
   };
   const THEMES = {
     ember: { rimA: P.goldL, rimB: P.gold, rimC: P.goldD, inner: P.crim, innerD: P.crimD, num: P.gold, track: '#0b0612' },
@@ -119,7 +119,7 @@
 
   /* ---------- 바늘 ---------- */
   // 큰바늘은 칼이다. 칼끝이 유닛이 서는 길 바로 안쪽까지 닿는다.
-  function longHand(ctx, g, slot, th, t, glow) {
+  function longHand(ctx, g, slot, th, t, glow) { // slot에는 끊길 때의 떨림이 더해져 온다
     const { cx, cy, R } = g;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang(slot));
     const L = R * 0.6, w = R * 0.034;
@@ -465,9 +465,9 @@
 
   /* ---------- 적의 수 표시 ---------- */
   // 적에서 맞을 칸으로 가는 붉은 줄. 가까우면 길을 따라 휘고, 멀면 문자판을 가로지른다.
-  function intentLine(ctx, g, from, to, alpha, strong) {
+  function intentLine(ctx, g, from, to, alpha, strong, col) {
     const d = NH.E.delta(Math.round(from), to);
-    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = strong ? P.crimL : P.crim; ctx.lineWidth = strong ? 2 : 1.2;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = col || (strong ? P.crimL : P.crim); ctx.lineWidth = strong ? 2 : 1.2;
     ctx.setLineDash(strong ? [] : [4, 4]);
     const rIn = g.rt - g.tr * 1.42;
     if (Math.abs(d) <= 3) {
@@ -480,7 +480,20 @@
     ctx.setLineDash([]);
     const p = at(g, to, rIn);
     ctx.translate(p.x, p.y); ctx.rotate(p.a);
-    poly(ctx, [g.tr * 0.34, 0, -g.tr * 0.1, -g.tr * 0.24, -g.tr * 0.1, g.tr * 0.24], strong ? P.crimL : P.crim);
+    poly(ctx, [g.tr * 0.34, 0, -g.tr * 0.1, -g.tr * 0.24, -g.tr * 0.1, g.tr * 0.24], col || (strong ? P.crimL : P.crim));
+    ctx.restore();
+  }
+
+  // 제 시각: 기술이 돌아오는 숫자의 테 바깥에 아이 얼굴이 붙어 있다. 기술을 쓴 아이의 것은 밝게 뛴다.
+  function hourMark(ctx, g, slot, img, o) {
+    const p = at(g, slot, g.R * 1.052), r = g.R * 0.05;
+    ctx.save(); ctx.translate(p.x, p.y);
+    ctx.save(); ctx.rotate(p.a); poly(ctx, [-g.R * 0.05, -r * 0.5, -g.R * 0.1, 0, -g.R * 0.05, r * 0.5], o.spent ? P.cream : P.goldD); ctx.restore();
+    if (o.spent) { ctx.globalAlpha = 0.35 + 0.45 * (0.5 + Math.sin(o.t * 0.006) * 0.5); ctx.beginPath(); ctx.arc(0, 0, r * 1.55, 0, TAU); ctx.lineWidth = 1.5; ctx.strokeStyle = P.cream; ctx.stroke(); }
+    ctx.globalAlpha = o.spent ? 1 : 0.55;
+    disc(ctx, 0, 0, r * 1.16, o.spent ? P.cream : P.goldD);
+    disc(ctx, 0, 0, r, P.plumDD);
+    if (img && img.complete && img.naturalWidth) { ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.clip(); ctx.drawImage(img, -r, -r, r * 2, r * 2); }
     ctx.restore();
   }
 
@@ -529,5 +542,5 @@
     ctx.restore();
   }
 
-  NH.D = { P, THEMES, ROMAN, TAU, FRAME, HUE, legs, beat, NPC, Puppet, ang, geom, at, poly, disc, ringArc, star4, numeral, base, socket, longHand, shortHand, hub, ICON, hpRing, token, fingerBody, intentLine, badge, label, skySword, graspMark };
+  NH.D = { P, THEMES, ROMAN, TAU, FRAME, HUE, legs, beat, NPC, Puppet, hourMark, ang, geom, at, poly, disc, ringArc, star4, numeral, base, socket, longHand, shortHand, hub, ICON, hpRing, token, fingerBody, intentLine, badge, label, skySword, graspMark };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

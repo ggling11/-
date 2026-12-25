@@ -14,7 +14,8 @@
   let mode = 'strike', sel = null, L = null, th = null, pv = null, insp = null;
   let theme = D.THEMES.ember, enc = null, onEnd = null, ended = false, shake = 0, banner = null, lastSay = '';
   let chain = 0, hooks = {}, tipText = '';
-  let tq = 0, undoSnap = null, artP = null;
+  let tq = 0, undoSnap = null, artP = null, hk = null;
+  const RCCOL = { red: P.crimL, blue: P.sky, purple: P.lilac }, RCNAME = { red: '붉은 끊기', blue: '푸른 끊기', purple: '보라 끊기' };
   const FRAME = D.FRAME; // 움직이는 것들은 초당 열두 장으로 그린다
   const imgs = {};
 
@@ -42,13 +43,14 @@
   function mirror() {
     // 이어 하기로 전투 중간에서 시작할 수도 있어서, 엔진 상태를 그대로 옮긴다
     d = { hand: s.hand, hour: s.hour, rot: s.rot, graspAt: s.graspAt, graspClosed: !!s.graspClosed, marks: s.marks.map((m) => ({ slot: m.slot, kind: m.kind, t0: now - 1000 })), snag: s.snag, active: null, units: {}, glow: 0, tint: s.graspClosed ? 0.35 : 0, hourSpent: !!s.hourSpent,
-      age: s.age || 0, quest: s.quest ? s.quest.state : null };
+      age: s.age || 0, quest: s.quest ? s.quest.state : null, ten: s.ten || 0, tick: s.tick || 0, freeze: 0, jolt: 0, freezeCol: P.lilac };
     s.units.forEach((u, i) => {
       d.units[u.id] = {
         id: u.id, side: u.side, kind: u.kind, name: u.name, kin: u.kin, pos: u.pos, a: u.pos, off: 0, lx: 0, ly: 0,
         hp: u.hp, max: u.max, alive: u.alive, stun: u.stun || 0, ward: !!u.ward, cd: u.cd || 0, intent: u.intent,
         scale: 1, pulse: 0, flash: 0, jit: 0, born: now + T(120 + i * 70), dead: 0, grow: 1,
         walk: null, walkP: null, face: faceDir(u.pos, 1) || 1, land: 0, spin: 0,
+        at: u.at || null, hx: (u.hx || []).map((h) => ({ k: h.k, on: h.on })),
       };
     });
   }
@@ -103,7 +105,7 @@
     switch (e.t) {
       case 'tick': {
         tween(d, 'hand', d.hand + 1, 120, easeBack);
-        A.tick();
+        A.tick(); d.tick++;
         const busy = duAt(e.h) || d.marks.some((m) => m.slot === e.h);
         return busy ? 190 : 110;
       }
@@ -115,6 +117,27 @@
       }
       case 'grasp': d.graspClosed = true; d.tint = 1; tween(d, 'tint', 0.35, 900); A.grab(); A.toll(); showBanner('손아귀가 닫혔다', P.lilac, 1300); shake = 10; updateBar(); return 900;
       case 'snag': d.snag = e.slot; A.grab(); showBanner('손이 큰바늘을 노린다', P.lilac, 1100); addFx({ k: 'pulse', slot: e.slot, col: P.lilac, dur: 800 }); return 620;
+      case 'ten': d.ten = e.ten; syncTen(); return 0;
+      case 'rc': { // 끊기: 바늘이 한 박 멎고, 같은 아이가 그 자리에서 한 번 더
+        const u = du(e.id), p = upos(u), col = RCCOL[e.col];
+        d.ten = e.ten; syncTen(); A.rc(e.col); shake = 9;
+        d.freezeCol = col; d.freeze = 1; tween(d, 'freeze', 0, 620);
+        bump(d, 'jolt', -0.2, 300);
+        addFx({ k: 'wave', x: p.x, y: p.y, col, dur: 560, r: g.R * 1.2 }); addFx({ k: 'wave', x: p.x, y: p.y, col: P.cream, dur: 340, r: g.tr * 3 });
+        addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.9, txt: RCNAME[e.col], col, dur: 950, sz: 0.78 });
+        say(josa(u.name, '이', '가') + ' 끊었다. 그 자리에서 한 번 더.');
+        return 430;
+      }
+      case 'hack': {
+        const o = du(e.id), by = du(e.by), p = upos(o), bp = upos(by), def = C.hacks[e.k];
+        d.ten = e.ten; syncTen(); A.hack();
+        addFx({ k: 'line', x0: bp.x, y0: bp.y, x1: p.x, y1: p.y, col: P.mint, dur: 320 });
+        addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.6, txt: def.name, col: P.mint, dur: 900, sz: 0.62 });
+        say(by.name + ': ' + def.name + ' → ' + o.name + ' (' + e.wait + '똑딱 뒤 켜진다)');
+        return 300;
+      }
+      case 'hx': { const u = du(e.id); if (u) u.hx = e.hx; return 0; }
+      case 'hackOn': { const u = du(e.id); if (!u || !u.alive) return 0; const p = upos(u); A.hackOn(); addFx({ k: 'burst', x: p.x, y: p.y, col: P.mint, dur: 320, r: g.tr * 1.7 }); addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.6, txt: C.hacks[e.k].name, col: P.mint, dur: 700, sz: 0.56 }); return 200; }
       case 'turn': {
         d.active = e.id;
         if (!e.baton) return 0;
@@ -181,7 +204,17 @@
       }
       case 'stun': { const u = du(e.id); u.stun = 1; A.stun(); const p = upos(u); addFx({ k: 'burst', x: p.x, y: p.y, col: P.lilac, dur: 300, r: g.tr * 1.5 }); return 200; }
       case 'intent': { const u = du(e.id); if (u) u.intent = e.intent; return 0; }
-      case 'cd': { const u = du(e.id); if (u) u.cd = e.cd; return 0; }
+      case 'cd': {
+        const u = du(e.id); if (!u) return 0;
+        u.cd = e.cd;
+        if (e.ring == null || !u.alive) return 0;
+        // 제 시각이 울렸다: 쓴 기술이 돌아온다
+        const p = upos(u), m = D.at(g, e.ring, g.R * 1.052);
+        A.ready(); addFx({ k: 'pulse', slot: e.ring, col: P.cream, dur: 520 });
+        addFx({ k: 'line', x0: m.x, y0: m.y, x1: p.x, y1: p.y, col: P.cream, dur: 300 });
+        addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.6, txt: C.heroes[u.kind].skill.name, col: P.lilac, dur: 800, sz: 0.56 });
+        return 200;
+      }
       case 'mark': { d.marks.push({ slot: e.slot, kind: e.kind, t0: now }); A.throwUp(); return 300; }
       case 'markFall': {
         const m = d.marks.find((x) => x.slot === e.slot); if (m) d.marks.splice(d.marks.indexOf(m), 1);
@@ -207,8 +240,14 @@
     if (e.kind === 'enemy') {
       chain = 0;
       bump(u, 'pulse', 0.28, 340);
-      if (e.k !== 'move') addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.55, txt: e.name, col: e.hour ? P.goldL : P.crimL, dur: 800, sz: 0.62 });
+      if (e.k !== 'move') addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.55, txt: e.name, col: e.k === 'hacked' ? P.mint : e.hour ? P.goldL : P.crimL, dur: 800, sz: 0.62 });
       if (e.hour && e.k === 'hit') { A.hourStrike(); addFx({ k: 'pulse', slot: e.slot, col: P.crimL, dur: 600 }); }
+      if (e.k === 'hacked') {
+        A.hackOn();
+        if (e.area.length) { const tp = spos(e.area[0]); addFx({ k: 'line', x0: p.x, y0: p.y, x1: tp.x, y1: tp.y, col: P.mint, dur: 300 }); }
+        say(u.name + ': 오작동. ' + (e.area.length ? '제 편을 친다.' : '칠 것이 없다.'));
+        return 330;
+      }
       if (e.k === 'idle') { say(u.name + ': ' + e.name); return 260; }
       if (e.k === 'move') { return 60; }
       if (e.name === '댕' || e.name === '짓누르기') { A.ring(); addFx({ k: 'wave', x: p.x, y: p.y, col: P.crimL, dur: 520, r: g.tr * 5 }); }
@@ -240,6 +279,7 @@
     addFx({ k: 'text', x: p.x, y: p.y - g.tr * 0.2, txt: '-' + e.dmg, col: u.side === 'hero' ? P.crimL : P.cream, dur: 800, sz: big ? 1.25 : 0.95, rise: 1.6 });
     if (e.kind === 'shot') { const src = du(e.by); if (src) { const sp = upos(src); addFx({ k: 'line', x0: sp.x, y0: sp.y, x1: p.x, y1: p.y, col: src.side === 'hero' ? P.goldL : P.crimL, dur: 240 }); } A.shot(); }
     else if (e.kind === 'grasp') { addFx({ k: 'burst', x: p.x, y: p.y, col: P.lilac, dur: 360, r: g.tr * 1.7 }); }
+    else if (e.kind === 'rot') { addFx({ k: 'burst', x: p.x, y: p.y, col: P.mint, dur: 320, r: g.tr * 1.5 }); }
     else if (e.kind === 'bump' || e.kind === 'ring' || e.kind === 'fall') { addFx({ k: 'burst', x: p.x, y: p.y, col: P.cream, dur: 300, r: g.tr * 1.6 }); }
     else { addFx({ k: 'slash', x: p.x, y: p.y, rot: Math.random() * 6, col: u.side === 'hero' ? P.crimL : P.cream, dur: 240, r: g.tr * (big ? 2.2 : 1.6) }); A.slash(chain); }
     if (u.side === 'hero') { A.hurt(); shake = Math.max(shake, 7 + e.dmg * 2); } else { A.hit(big); shake = Math.max(shake, 2 + e.dmg * 1.5); }
@@ -267,7 +307,7 @@
     if (ended) return;
     if (s.phase === 'await') {
       if (!L) {
-        L = E.legal(s); d.active = s.active; mode = 'strike'; sel = null; pv = null; insp = null;
+        L = E.legal(s); d.active = s.active; mode = 'strike'; sel = null; pv = null; insp = null; hk = null;
         th = summarize(E.threats(s));
         A.turn();
         const u = E.unit(s, s.active);
@@ -303,13 +343,14 @@
     f.now.forEach((e) => { if (e.t === 'hit') nowHits[e.id] = (nowHits[e.id] || 0) + e.dmg; if (e.t === 'die') dies[e.id] = true; });
     const later = [], fall = {};
     let ticks = 0, baton = 0; const laterDies = {};
-    f.now.forEach((e) => { if (e.t === 'turn' && e.baton) baton = e.id; });
+    let hwait = 0;
+    f.now.forEach((e) => { if (e.t === 'turn' && e.baton) baton = e.id; if (e.t === 'hack') hwait = e.wait; });
     f.later.forEach((e) => {
       if (e.t === 'tick') ticks++;
       if (e.t === 'hit') { const src = E.unit(s, e.by); if (!(src && src.side === 'hero')) later.push({ slot: e.slot, dmg: e.dmg, ticks, by: e.by, id: e.id }); else if (e.kind === 'fall') fall[e.id] = (fall[e.id] || 0) + e.dmg; }
       if (e.t === 'die') laterDies[e.id] = true;
     });
-    pv = { fall, area: sel.type === 'wait' ? [] : E.areaOf(s, sel), nowHits, dies, later: summarize(later), laterDies, again: againAfter(f), baton };
+    pv = { fall, area: sel.type === 'wait' ? [] : sel.type === 'hack' ? [sel.slot] : E.areaOf(s, sel), nowHits, dies, later: summarize(later), laterDies, again: sel.type === 'hack' ? 0 : againAfter(f), baton, hwait };
     A.select(); renderPanel();
   }
   // 이 수를 두면 바늘이 몇 똑딱 뒤에 다시 닿는가 (0이면 이번 바퀴엔 다시 안 닿는다)
@@ -325,9 +366,10 @@
     return changed && dd >= 1 && dd <= 5 ? dd : 0;
   }
 
-  function confirm() {
+  function confirm(rc) {
     if (!L || !sel) return;
-    const a = sel;
+    if (rc === true && !(L.rc && sel.type !== 'wait' && sel.type !== 'hack')) { A.deny(); return; }
+    const a = rc === true ? Object.assign({ rc: true }, sel) : sel;
     const n0 = s.log.length;
     const snap = (s.undoLeft || 0) > 0 ? E.clone(s) : null;
     if (!E.act(s, a)) { A.deny(); return; }
@@ -363,14 +405,23 @@
     A.init();
     if (sel && sel.type !== 'wait' && pv && (sel.slot === slot || pv.area.indexOf(slot) >= 0)) { confirm(); return; }
     const u = E.unitAt(s, slot);
+    if (mode === 'hack') { const h = hackOf(hk); if (h && h.ok && h.targets.indexOf(slot) >= 0) { choose({ type: 'hack', k: hk, slot }); return; } }
     if (mode === 'skill' && L.skill.ready && L.skill.targets.indexOf(slot) >= 0) { choose({ type: 'skill', slot }); return; }
     if (mode === 'strike') { const ty = typeFor(slot); if (ty) { choose({ type: ty, slot }); return; } }
     if (u) { sel = null; pv = null; insp = u.id; A.ui(); renderPanel(); return; }
     cancel();
   }
+  const hackOf = (k) => (L && L.hack ? L.hack.find((h) => h.k === k) : null);
+  function setHack(k) { const h = hackOf(k); if (!h) return; A.init(); if (!h.ok) { A.deny(); return; } A.ui(); hk = k; sel = null; pv = null; insp = null; renderPanel(); }
   function setMode(m) {
     if (!L) return;
     A.init(); A.ui();
+    if (m === 'hack') { // 해킹 고르기를 열고 닫는다
+      if (!L.hack) return;
+      if (mode === 'hack') { mode = 'strike'; hk = null; } else { mode = 'hack'; const first = L.hack.find((h) => h.ok); hk = first ? first.k : null; }
+      sel = null; pv = null; insp = null; renderPanel(); return;
+    }
+    hk = null;
     if (m === 'wait') { mode = 'strike'; choose({ type: 'wait' }); return; }
     if (m === 'skill' && !L.skill.ready) { A.deny(); return; }
     mode = m; sel = null; pv = null; insp = null;
@@ -391,7 +442,12 @@
   function previewText() {
     const out = [];
     const u = E.unit(s, s.active);
-    if (sel.type === 'wait') out.push('기다린다. 바늘이 지나간다.');
+    if (sel.type === 'hack') {
+      const o = E.unitAt(s, sel.slot), def = C.hacks[sel.k], due = E.mod(o.pos - s.hand) || 12;
+      out.push('<b class="mint">' + def.name + '</b> → ' + o.name + ' · <b>' + pv.hwait + '똑딱 뒤</b> 켜진다. ' + def.text);
+      if (sel.k === 'turn' && pv.hwait > due) out.push('<span class="warn">그 적의 차례(' + due + '똑딱 뒤)가 먼저 온다. 그다음 차례에 듣는다.</span>');
+    }
+    else if (sel.type === 'wait') out.push('기다린다. 바늘이 지나간다. <span class="dim">태엽이 조금 풀린다.</span>');
     else if (sel.type === 'step' && E.unitAt(s, sel.slot)) {
       const o = E.unitAt(s, sel.slot), cw = E.delta(u.pos, sel.slot) > 0;
       out.push('<b>' + josa(o.name, '과', '와') + ' 자리를 바꾼다.</b> ' + (pv.baton ? josa(o.name, '이', '가') + ' 이 칸에서 <b>바로 움직인다</b>.' : josa(o.name, '은', '는') + ' 이번 똑딱엔 이미 움직였다.')
@@ -416,38 +472,64 @@
   function inspectText(u) {
     if (u.side === 'hero') {
       const def = C.heroes[u.kind];
-      return '<b>' + def.name + '</b> · ' + def.title + ' · 체력 ' + u.hp + '/' + u.max + '<br>' + def.strike.name + ': ' + def.strike.short + '<br>' + def.skill.name + ': ' + def.skill.short;
+      return '<b>' + def.name + '</b> · ' + (def.rank === 'S' ? 'S급 · ' : '') + def.title + ' · 체력 ' + u.hp + '/' + u.max + '<br>' + def.strike.name + ': ' + def.strike.short + '<br>' + def.skill.name + ': ' + def.skill.short + ' · <b>' + atText(u.at) + '</b>에 돌아온다' + (u.cd > 0 ? ' (지금은 쉬는 중)' : '');
     }
     const def = C.enemies[u.kind]; const it = u.intent || {};
     const dd = E.mod(u.pos - s.hand) || 12;
-    return '<b>' + def.name + '</b> · 체력 ' + u.hp + '/' + u.max + (u.stun ? ' · 멈춤' : '') + '<br>' + def.lore + '<br><span class="warn">' + dd + '똑딱 뒤 ' + (it.name || '') + ': ' + (it.text || '') + '</span>';
+    const hx = (u.hx || []).map((h) => C.hacks[h.k].name + (h.on > s.tick ? '(' + (h.on - s.tick) + '똑딱 뒤 켜짐)' : '')).join(', ');
+    const turned = E.hackedTurn(s, u), tgt = turned ? E.hackTarget(s, u) : null;
+    return '<b>' + def.name + '</b> · 체력 ' + u.hp + '/' + u.max + (u.stun ? ' · 멈춤' : '') + (hx ? ' · <span class="mint">' + hx + '</span>' : '') + '<br>' + def.lore + '<br>' + (turned ? '<span class="mint">' + dd + '똑딱 뒤 오작동: ' + (tgt ? josa(tgt.name, '을', '를') + ' 친다.' : '칠 것이 없다.') + '</span>' : '<span class="warn">' + dd + '똑딱 뒤 ' + (it.name || '') + ': ' + (it.text || '') + '</span>');
   }
 
+  // 기술이 돌아오는 시각을 글로
+  const atText = (at) => (at || []).map((sl) => D.ROMAN[sl] + '시').join('·');
+  // 쓴 기술이 몇 똑딱 뒤에 돌아오는가 (되감겨 다시 지나는 칸은 세지 않는다)
+  function ticksToMark(u) {
+    for (let k = 1; k <= 24; k++) if (s.prog + k > s.peak && u.at.indexOf(E.mod(s.hand + k)) >= 0) return k;
+    return 12;
+  }
+  // 태엽 게이지: 절반에 눈금이 있다. 절반이 넘으면 끊을 수 있다.
+  function tensHtml(u) {
+    const ten = d ? Math.round(d.ten) : 0, hack = L && L.hack;
+    return '<div class="tens' + (ten >= E.RC_COST ? ' can' : '') + '" id="tens"><span class="tl">태엽</span><div class="tb"><i id="ten-f" style="width:' + ten + '%"></i><em></em></div><span class="tn" id="ten-n">' + ten + '</span>'
+      + (hack ? '<button type="button" data-m="hack" class="hkb' + (mode === 'hack' ? ' on' : '') + '">해킹</button>' : '') + '</div>';
+  }
+  function syncTen() {
+    const f = $('ten-f'); if (!f) return;
+    const ten = Math.round(d.ten);
+    f.style.width = ten + '%'; $('ten-n').textContent = ten; $('tens').classList.toggle('can', ten >= E.RC_COST);
+  }
   function renderPanel() {
     const el = $('panel'); if (!el) return;
     if (!s) { el.innerHTML = ''; return; }
     if (!L) {
       el.className = 'panel idle';
-      el.innerHTML = '<div class="who"><div class="nm"><b class="dim">똑, 딱.</b></div></div><div class="say">' + esc(lastSay || '') + '</div>';
+      el.innerHTML = '<div class="who"><div class="nm"><b class="dim">똑, 딱.</b></div></div>' + tensHtml() + '<div class="say">' + esc(lastSay || '') + '</div>';
       syncUndo();
       return;
     }
     const u = E.unit(s, s.active), def = C.heroes[u.kind];
     const inc = th && th.byId[u.id];
-    let h = '<div class="who"><img class="face" src="art/' + u.kind + '-face.webp" alt=""><div class="nm"><b>' + def.name + '</b><span>' + def.title + '</span>' + hpPips(u.hp, u.max) + '</div>';
+    let h = '<div class="who"><img class="face" src="art/' + u.kind + '-face.webp" alt=""><div class="nm"><b>' + def.name + '</b><span>' + (def.rank === 'S' ? '<i class="rk">S</i>' : '') + def.title + '</span>' + hpPips(u.hp, u.max) + '</div>';
     h += '<div class="flags">' + (L.hour ? '<span class="flag hr">정각 · 피해 ' + (E.has(s, 'lume') ? 3 : 2) + '배</span>' : '') + (inc ? '<span class="flag warn">한 바퀴 안에 -' + inc + '</span>' : '') + '</div></div>';
     const noStrike = !L.strike.targets.length;
+    h += tensHtml(u);
     h += '<div class="acts">';
     h += '<button type="button" data-m="strike" class="act' + (mode === 'strike' && (!sel || sel.type !== 'wait') ? ' on' : '') + '"><b>' + def.strike.name + '</b><small>' + (noStrike ? '닿는 적이 없다 · 옆 칸을 눌러 걷기' : def.strike.short) + '</small></button>';
-    h += '<button type="button" data-m="skill" class="act skill' + (mode === 'skill' ? ' on' : '') + (L.skill.ready ? '' : ' off') + '"><b>' + def.skill.name + '</b><small>' + (L.skill.ready ? def.skill.short : '대기 ' + L.skill.cd + '바퀴') + '</small></button>';
+    h += '<button type="button" data-m="skill" class="act skill' + (mode === 'skill' ? ' on' : '') + (L.skill.ready ? '' : ' off') + '"><b>' + def.skill.name + ' <i class="at">' + atText(u.at) + '</i></b><small>' + (L.skill.ready ? def.skill.short : atText(u.at) + '에 돌아온다 · ' + ticksToMark(u) + '똑딱 뒤') + '</small></button>';
     h += '<button type="button" data-m="wait" class="act wait' + (sel && sel.type === 'wait' ? ' on' : '') + '"><b>기다림</b></button>';
     h += '</div>';
     if (sel && pv) {
-      h += '<div class="say pv"><p>' + previewText() + '</p><div class="cf"><button type="button" id="b-ok" class="btn gold">확정</button><button type="button" id="b-no" class="btn ghost">취소</button></div></div>';
+      const canRc = L.rc && sel.type !== 'wait' && sel.type !== 'hack';
+      h += '<div class="say pv"><p>' + previewText() + '</p><div class="cf"><button type="button" id="b-ok" class="btn gold">' + (sel.type === 'hack' ? '건다' : '확정') + '</button>'
+        + (canRc ? '<button type="button" id="b-rc" class="btn rc" aria-label="끊기: 태엽 절반을 쓰고, 이 수를 둔 자리에서 한 번 더 움직인다">끊기</button>' : '') + '<button type="button" id="b-no" class="btn ghost">취소</button></div></div>';
+    } else if (mode === 'hack' && L.hack) {
+      h += '<div class="hx">' + L.hack.map((x) => { const hd = C.hacks[x.k]; return '<button type="button" data-h="' + x.k + '" class="hkc' + (hk === x.k ? ' on' : '') + (x.ok ? '' : ' off') + '"><b>' + hd.name + ' <i>' + hd.cost + '</i></b><small>' + hd.short + '</small></button>'; }).join('') + '</div>'
+        + '<p class="hxn">' + (hk ? '빛나는 적을 눌러 건다. 차례는 쓰지 않는다.' : '태엽이 모자라다.') + '</p>';
     } else if (insp != null && E.unit(s, insp)) {
       h += '<div class="say"><p>' + inspectText(E.unit(s, insp)) + '</p></div>';
     } else {
-      const tip = mode === 'skill' ? def.skill.desc : (noStrike ? '빛나는 옆 칸을 눌러 걷는다. 시계 방향(금빛)이면 곧 한 번 더 움직인다. 아군이 선 칸이면 자리를 바꾼다.' : '빛나는 칸을 눌러 수를 고른다. 같은 칸을 한 번 더 누르면 둔다.');
+      const tip = mode === 'skill' ? def.skill.desc + ' ' + atText(u.at) + '에 돌아온다.' : (noStrike ? '빛나는 옆 칸을 눌러 걷는다. 시계 방향(금빛)이면 곧 한 번 더 움직인다. 아군이 선 칸이면 자리를 바꾼다.' : '빛나는 칸을 눌러 수를 고른다. 같은 칸을 한 번 더 누르면 둔다.');
       h += tipText ? '<div class="say tip"><p>' + esc(tipText) + '</p></div>' : '<div class="say"><p class="dim">' + esc(tip) + '</p></div>';
     }
     el.className = 'panel';
@@ -489,6 +571,13 @@
     // 손가락은 테를 넘어 들어온다
     units.forEach((u) => { if (u.kin === 'hand' && (u.alive || now - u.dead < 500)) D.fingerBody(ctx, g, u.a, u.alive ? easeOut(Math.min(1, Math.max(0, (now - u.born) / 600))) : 1 - (now - u.dead) / 500, u.alive ? 1 : Math.max(0, 1 - (now - u.dead) / 500)); });
     if (d.tint > 0) { ctx.globalAlpha = d.tint * 0.35; D.ringArc(ctx, g.cx, g.cy, g.R * 0.63, g.R * 0.955, 0, D.TAU, P.plum); ctx.globalAlpha = 1; }
+    if (d.freeze > 0) { ctx.globalAlpha = d.freeze * 0.32; D.disc(ctx, g.cx, g.cy, g.R * 0.955, d.freezeCol); ctx.globalAlpha = 1; } // 끊긴 순간, 문자판이 한 박 물든다
+    // 제 시각: 테 바깥의 얼굴들
+    const seen = {};
+    units.forEach((u) => {
+      if (u.side !== 'hero' || !u.alive || !u.at) return;
+      u.at.forEach((sl) => { const n = (seen[sl] = (seen[sl] || 0) + 1); D.hourMark(ctx, g, sl + (sl === d.graspAt ? 0.3 : 0) + (n - 1) * 0.24, imgs[u.kind], { spent: u.cd > 0, t: now }); });
+    });
 
     // 정각 자리
     const hp = spos(d.hour);
@@ -512,6 +601,12 @@
       else if (it.k === 'shot') slots = [it.slot];
       else if (it.k === 'pull') { const o = d.units[it.target]; if (o && o.alive) slots = [o.pos]; }
       const focus = insp === u.id;
+      const su = E.unit(s, u.id);
+      if (su && su.alive && E.hackedTurn(s, su)) { // 오작동: 제 편을 가리킨다
+        const o = E.hackTarget(s, su), od = o && du(o.id);
+        if (od && od.alive) D.intentLine(ctx, g, u.a, od.pos, 0.9, true, P.mint);
+        return;
+      }
       if (it.k === 'move') { // 곧 움직일 방향
         const p = spos(u.a + it.dir * 0.5, g.rt); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a + (it.dir > 0 ? Math.PI / 2 : -Math.PI / 2));
         ctx.globalAlpha = 0.85; const w = g.tr * 0.26; D.poly(ctx, [-w * 0.5, -w, w * 0.7, 0, -w * 0.5, w], P.crimL); ctx.restore();
@@ -520,7 +615,7 @@
     });
 
     D.shortHand(ctx, g, d.hour, theme);
-    D.longHand(ctx, g, d.hand, theme, now, d.glow);
+    D.longHand(ctx, g, d.hand + (d.jolt || 0), theme, now, d.glow);
     D.hub(ctx, g, theme);
 
     if (d.snag != null) {
@@ -543,6 +638,15 @@
       u.scale = sc;
       const inc = idle && u.side === 'hero' ? hot.byId[u.id] : 0;
       D.token(ctx, g, u, tq, imgs[u.kind], { x: p.x, y: p.y, danger: inc > 0, active: act && idle, age: u.side === 'hero' ? d.age : 0, still: reduce });
+      // 걸린 해킹: 켜진 것은 찬 마름모, 올라가는 중인 것은 빈 마름모
+      if (u.side === 'enemy' && u.hx && u.hx.length) u.hx.forEach((hh, i) => {
+        const z = g.tr * 0.17, on = hh.on <= d.tick;
+        ctx.save(); ctx.translate(p.x - g.tr * 0.7 + i * g.tr * 0.46, p.y - g.tr * 1.2); ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = P.ink; ctx.fillRect(-z * 1.35, -z * 1.35, z * 2.7, z * 2.7);
+        if (on) { ctx.fillStyle = P.mint; ctx.fillRect(-z, -z, z * 2, z * 2); }
+        else { ctx.globalAlpha = 0.45 + pul * 0.55; ctx.strokeStyle = P.mint; ctx.lineWidth = 1.5; ctx.strokeRect(-z, -z, z * 2, z * 2); }
+        ctx.restore();
+      });
     });
     if (idle && !sel && mode === 'strike') drawSwapMarks(pul);
     // 자리를 바꾸면 누가 먼저 움직이는가
@@ -576,9 +680,11 @@
     const ring = (sl, col, w, r) => { const p = spos(sl); ctx.beginPath(); ctx.arc(p.x, p.y, g.tr * (r || 1.36), 0, D.TAU); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke(); };
     const fill = (sl, col, a) => { const p = spos(sl); ctx.save(); ctx.globalAlpha = a; D.disc(ctx, p.x, p.y, g.tr * 1.3, col); ctx.restore(); };
     if (sel && pv) {
-      pv.area.forEach((sl) => { fill(sl, sel.type === 'skill' ? P.lilac : P.goldL, 0.2 + pul * 0.12); ring(sl, sel.type === 'skill' ? P.lilac : P.goldL, 2.5); });
+      const pc = sel.type === 'hack' ? P.mint : sel.type === 'skill' ? P.lilac : P.goldL;
+      pv.area.forEach((sl) => { fill(sl, pc, 0.2 + pul * 0.12); ring(sl, pc, 2.5); });
       return;
     }
+    if (mode === 'hack') { const hh = hackOf(hk); if (hh && hh.ok) hh.targets.forEach((sl) => { fill(sl, P.mint, 0.1 + pul * 0.08); ring(sl, P.mint, 2); }); return; }
     if (mode === 'skill') { L.skill.targets.forEach((sl) => { fill(sl, P.lilac, 0.1 + pul * 0.08); ring(sl, P.lilac, 2); }); return; }
     L.strike.targets.forEach((sl) => { if (L.step.swaps.indexOf(sl) >= 0) return; if (!duAt(sl)) { ring(sl, 'rgba(255,217,138,0.5)', 1.5, 1.0); return; } fill(sl, P.goldL, 0.08 + pul * 0.1); ring(sl, P.goldL, 2.5); });
     L.step.targets.forEach((sl) => {
@@ -687,6 +793,8 @@
     $('panel').addEventListener('click', (ev) => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.id === 'b-ok') { confirm(); return; }
+      if (b.id === 'b-rc') { confirm(true); return; }
+      if (b.dataset.h) { setHack(b.dataset.h); return; }
       if (b.id === 'b-no') { A.ui(); cancel(); return; }
       if (b.dataset.m) setMode(b.dataset.m);
     });
@@ -697,15 +805,18 @@
     root.addEventListener('resize', resize);
     document.addEventListener('keydown', (ev) => {
       if (!running || !L) return;
-      if (ev.key === 'Enter' && sel) { ev.preventDefault(); confirm(); }
+      if (ev.key === 'Enter' && sel) { ev.preventDefault(); confirm(ev.shiftKey); }
+      else if ((ev.key === 'c' || ev.key === 'C') && sel) confirm(true);
+      else if (ev.key === '4') setMode('hack');
       else if (ev.key === 'Escape') cancel();
       else if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
-        const c = mode === 'skill' ? L.skill.targets : L.strike.targets.concat(L.step.targets).filter((x, i, arr) => arr.indexOf(x) === i);
+        const hh = mode === 'hack' ? hackOf(hk) : null;
+        const c = mode === 'hack' ? (hh && hh.ok ? hh.targets : []) : mode === 'skill' ? L.skill.targets : L.strike.targets.concat(L.step.targets).filter((x, i, arr) => arr.indexOf(x) === i);
         if (!c.length) return;
         ev.preventDefault();
         const i = sel && sel.slot != null ? c.indexOf(sel.slot) : -1;
         const sl = c[(i + (ev.key === 'ArrowRight' ? 1 : c.length - 1) + (i < 0 && ev.key === 'ArrowLeft' ? 1 : 0)) % c.length];
-        choose({ type: mode === 'skill' ? 'skill' : typeFor(sl), slot: sl });
+        choose(mode === 'hack' ? { type: 'hack', k: hk, slot: sl } : { type: mode === 'skill' ? 'skill' : typeFor(sl), slot: sl });
       }
       else if (ev.key === 'z' || ev.key === 'Z') undo();
       else if (ev.key === '1') setMode('strike'); else if (ev.key === '2') setMode('skill'); else if (ev.key === '3') setMode('wait');
@@ -736,6 +847,8 @@
   B.state = () => s;
   B.legal = () => L;
   B.idle = () => !!L && !q.length && wait <= 0;
-  B.choose = choose; B.confirm = confirm; B.tapSlot = tapSlot; B.setMode = setMode;
-  B.doAct = function (a) { choose(a); if (sel) confirm(); return !!s; };
+  B.choose = choose; B.confirm = confirm; B.tapSlot = tapSlot; B.setMode = setMode; B.setHack = setHack;
+  // 걸음 규칙을 전투 중에 바꿨을 때: 지금 차례의 고를 수 있는 칸을 다시 센다
+  B.refresh = function () { if (!s || !L) return; d.ten = s.ten; L = E.legal(s); sel = null; pv = null; mode = 'strike'; hk = null; renderPanel(); };
+  B.doAct = function (a) { const rc = !!a.rc; if (rc) { a = Object.assign({}, a); delete a.rc; } choose(a); if (sel) confirm(rc); return !!s; };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

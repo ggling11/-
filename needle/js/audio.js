@@ -73,6 +73,11 @@
     step() { noise(0.07, { f: 900, fto: 500, q: 1.2, v: 0.12 }); },
     // 차자자작: 발소리 네 번. 초당 열두 장으로 걷는 그림과 박자가 맞는다.
     patter() { [0, 1, 2, 3].forEach((i) => tone(i % 2 ? 520 : 680, 0.035, { v: 0.09, type: 'square', to: 300, at: i * 0.105 })); },
+    // 끊기: 시간이 한 박 멎는 소리. 색에 따라 음이 다르다.
+    rc(col) { noise(0.28, { f: 5200, fto: 380, q: 0.8, v: 0.26 }); tone(col === 'red' ? 196 : col === 'blue' ? 262 : 220, 0.5, { v: 0.2, type: 'sawtooth', to: 98 }); tone(1568, 0.3, { v: 0.1, type: 'triangle', at: 0.02 }); },
+    hack() { [1319, 988, 1319, 1760].forEach((f, i) => tone(f, 0.05, { v: 0.08, type: 'square', at: i * 0.055 })); },
+    hackOn() { tone(1760, 0.08, { v: 0.09, type: 'square' }); tone(880, 0.16, { v: 0.09, type: 'square', at: 0.06, to: 440 }); },
+    ready() { bell(1047, 0.09, 0.9); },
     clunk() { tone(120, 0.22, { v: 0.32, to: 55, type: 'triangle' }); tone(880, 0.05, { v: 0.08, type: 'square', at: 0.02 }); tone(660, 0.05, { v: 0.08, type: 'square', at: 0.11 }); },
     age(n) { [0, 1, 2].forEach((i) => tone(880 / (i + 1) / (n || 1), 0.22, { v: 0.1, type: 'triangle', to: 300 / (i + 1), at: i * 0.12 })); },
     ui() { tone(880, 0.06, { v: 0.07, type: 'triangle' }); },
