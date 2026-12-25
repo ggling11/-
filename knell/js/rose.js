@@ -1,6 +1,6 @@
-// KNELL — 장미창. 열한 기사의 초상이 유리 조각으로 둘러앉은 창이 곧 화면이다.
-// 곁자리(좌우로 붙은 조각)가 흡혈과 종 조각의 규칙을 그대로 보여 준다.
-import { KNIGHT, img } from './data.js';
+// KNELL — 장미창. 원탁에 앉은 얼굴들이 유리 조각으로 둘러앉은 창이 곧 화면이다.
+// 종줄(가운데 종에서 뻗는 금줄)은 지금 조를 짜는 사람을, 바깥 테의 돌은 표를 보여 준다.
+import { KNIGHT, img, YOU } from './cast.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 let uid = 0;
@@ -22,6 +22,8 @@ const ICON = {
   candle: 'M0,-16 C5,-10 5,-6 0,-4 C-5,-6 -5,-10 0,-16 Z M-4,-1 L4,-1 L4,14 L-4,14 Z',
   drop: 'M0,-14 C7,-4 9,1 9,5 A9,9 0 0 1 -9,5 C-9,1 -7,-4 0,-14 Z',
   cross: 'M-3,-13 h6 v10 h10 v6 h-10 v10 h-6 v-10 h-10 v-6 h10 z',
+  bell: 'M0,-15 C-7,-13 -9,-6 -9,2 L-9,6 L-13,11 L13,11 L9,6 L9,2 C9,-6 7,-13 0,-15 Z M-3,13 a3,3 0 0 0 6,0 Z',
+  crest: 'M0,-46 L9,-34 L9,10 L30,10 L30,22 L9,22 L9,46 L-9,46 L-9,22 L-30,22 L-30,10 L-9,10 L-9,-34 Z',
 };
 const BELL_PATH = 'M-8,-109 C-22,-104 -26,-88 -26,-67 L-26,-57 L-36,-45 L36,-45 L26,-57 L26,-67 C26,-88 22,-104 8,-109 C8,-116 -8,-116 -8,-109 Z';
 
@@ -31,11 +33,13 @@ function sector(r1, r2, a0, a1) {
 }
 
 // seats: 자리 순서대로의 기사 id.  onTap(id): 조각을 눌렀을 때.
-export function createRose(container, { seats, onTap, plain = false }) {
+// bottom: 이 자리가 창의 맨 아래에 오도록 돌린다(당신의 자리).
+export function createRose(container, { seats, onTap, plain = false, bottom = null }) {
   const u = 'r' + ++uid;
   const n = seats.length;
   const step = (Math.PI * 2) / n;
-  const ang = (i) => -Math.PI / 2 + i * step;
+  const base = bottom != null && seats.includes(bottom) ? Math.PI / 2 - seats.indexOf(bottom) * step : -Math.PI / 2;
+  const ang = (i) => base + i * step;
   const svg = el('svg', { class: 'rose', viewBox: '-500 -500 1000 1000', role: 'img', 'aria-label': '기사단의 장미창' });
 
   const defs = el('defs', null, svg);
@@ -90,51 +94,52 @@ export function createRose(container, { seats, onTap, plain = false }) {
   const tMain = el('text', { class: 'ctr-main', y: 66, 'text-anchor': 'middle' }, center);
   const tSub = el('text', { class: 'ctr-sub', y: 106, 'text-anchor': 'middle' }, center);
 
-  // 조각
+  // 조각. 일곱 자리 이하면 조각을 키운다.
+  const K = n <= 7 ? 1.3 : 1;
   const panes = {};
   seats.forEach((id, i) => {
     const a = ang(i);
-    const g = el('g', { class: 'pane', 'data-id': id, transform: `translate(${(R_C * Math.cos(a)).toFixed(1)},${(R_C * Math.sin(a)).toFixed(1)})` }, svg);
+    const you = id === YOU;
+    const ox = Math.cos(a);
+    const oy = Math.sin(a);
+    const g = el('g', { class: 'pane', 'data-id': id, transform: `translate(${(R_C * ox).toFixed(1)},${(R_C * oy).toFixed(1)}) scale(${K})` }, svg);
+    // 종줄: 가운데 종에서 이 자리까지
+    el('line', { class: 'rope', x1: (-ox * 96).toFixed(1), y1: (-oy * 96).toFixed(1), x2: (-ox * (R_C - 150) / K).toFixed(1), y2: (-oy * (R_C - 150) / K).toFixed(1) }, g);
     el('circle', { r: 95, fill: '#07060a' }, g);
-    const im = el('image', { x: -R_P, y: -R_P, width: R_P * 2, height: R_P * 2, 'clip-path': `url(#${u}clip)`, preserveAspectRatio: 'xMidYMid slice' }, g);
-    im.setAttribute('href', img(id, 'face'));
+    if (you) {
+      el('circle', { r: R_P, fill: '#16121f' }, g);
+      el('path', { d: ICON.crest, fill: '#c8a55a', opacity: '.9', transform: 'translate(0,-14) scale(.9)' }, g);
+    } else {
+      const im = el('image', { x: -R_P, y: -R_P, width: R_P * 2, height: R_P * 2, 'clip-path': `url(#${u}clip)`, preserveAspectRatio: 'xMidYMid slice' }, g);
+      im.setAttribute('href', img(id, 'face'));
+    }
     el('circle', { class: 'tint', r: R_P }, g);
     el('path', { class: 'crack', d: 'M-62,-52 L-18,-12 L-40,34 M-18,-12 L26,-24 L62,-56 M26,-24 L42,36 L8,74 M-40,34 L-64,58' }, g);
     if (!plain) {
       el('rect', { class: 'plate', x: -R_P, y: 44, width: R_P * 2, height: 42, 'clip-path': `url(#${u}clip)` }, g);
-      el('text', { class: 'name', y: 73 }, g).textContent = KNIGHT[id].name;
+      el('text', { class: 'name', y: 73 }, g).textContent = you ? '단장' : KNIGHT[id].name;
     }
     el('circle', { class: 'lead', r: 86 }, g);
     el('circle', { class: 'rim', r: 91 }, g);
-    const doubt = el('circle', { class: 'doubt', r: 100, pathLength: 100, 'stroke-dasharray': '0 100', transform: 'rotate(-90)' }, g);
     el('circle', { class: 'sel', r: 100 }, g);
-    // 체력: 창 바깥쪽으로 놓인 불씨
-    const pips = el('g', { class: 'pips' }, g);
-    const ox = Math.cos(a);
-    const oy = Math.sin(a);
-    const max = KNIGHT[id].hp;
-    const pipEls = [];
-    if (!plain) {
-      for (let j = 0; j < max; j++) {
-        const off = (j - (max - 1) / 2) * 15;
-        pipEls.push(el('circle', { class: 'pip', r: 5.2, cx: (ox * 112 - oy * off).toFixed(1), cy: (oy * 112 + ox * off).toFixed(1) }, pips));
-      }
-    }
     const badge = (cls, x, y, icon) => {
       const b = el('g', { class: 'badge ' + cls, transform: `translate(${x},${y})` }, g);
       el('circle', { r: 23 }, b);
       if (icon) el('path', { d: ICON[icon] }, b);
       return b;
     };
-    badge('b-sword', 60, -60, 'sword');
-    badge('b-candle', 60, -60, 'candle');
-    badge('b-drop', 60, -60, 'drop');
-    badge('b-cross', 60, -60, 'cross');
-    const mark = badge('b-mark', -60, -60, null);
+    badge('b-sword', 62, -62, 'sword');
+    badge('b-bell', (-ox * 104).toFixed(1), (-oy * 104).toFixed(1), 'bell');
+    const mark = badge('b-mark', -62, -62, null);
     const markT = el('text', { y: 12 }, mark);
+    // 표: 바깥 테에 놓이는 돌
+    const stone = el('g', { class: 'stone', transform: `translate(${(ox * 104).toFixed(1)},${(oy * 104).toFixed(1)})` }, g);
+    el('circle', { r: 19 }, stone);
+    const dots = el('g', { class: 'dots', transform: `translate(${(ox * 104).toFixed(1)},${(oy * 104).toFixed(1)})` }, g);
+    for (let j = -1; j <= 1; j++) el('circle', { r: 4.2, cx: j * 12, cy: 0, style: `animation-delay:${(j + 1) * 0.18}s` }, dots);
     const hit = el('circle', { r: 98, fill: 'transparent' }, g);
     if (onTap) hit.addEventListener('click', () => onTap(id));
-    panes[id] = { g, doubt, pipEls, markT };
+    panes[id] = { g, markT };
   });
 
   container.replaceChildren(svg);
@@ -143,31 +148,29 @@ export function createRose(container, { seats, onTap, plain = false }) {
   return {
     el: svg,
     pane: (id) => panes[id].g,
-    // view: { k:{id:{alive,fate,hp,maxHp,weak,hurt,pale,mark}}, squad:[], keeper, sure:{}, doubt:{}, dim:Set, focus }
+    // view: { leader, team:[], pick:Set, votes:{id:true|false|'down'}, late:Set, marks:{id:0..3},
+    //         speaking, target, dim:Set, fate:{id:'vamp'|'human'} }
     update(view) {
       for (const id of seats) {
         const p = panes[id];
-        const k = view.k[id];
-        const sure = view.sure ? view.sure[id] : null;
         const c = ['pane'];
-        if (!k.alive) c.push('is-dead', 'fate-' + k.fate);
-        else {
-          if (k.weak > 0) c.push('is-weak');
-          if (k.pale > 0) c.push('is-pale');
-          if (k.hurt > 0) c.push('is-hurt');
-          if (view.squad && view.squad.includes(id)) c.push('in-squad');
-          if (view.keeper === id) c.push('is-keeper');
-          if (sure) c.push('sure-' + sure);
-          else if (k.mark) c.push('mark-' + k.mark);
-          if (view.dim && view.dim.has(id)) c.push('is-dim');
-          if (view.focus === id) c.push('is-focus');
-        }
-        const d = view.doubt && k.alive && !sure ? view.doubt[id] : 0;
-        if (d > 0) c.push('has-doubt');
-        p.doubt.setAttribute('stroke-dasharray', `${(d * 100).toFixed(1)} 100`);
+        if (id === YOU) c.push('is-you');
+        if (view.leader === id) c.push('is-leader');
+        if ((view.team && view.team.includes(id)) || (view.pick && view.pick.has(id))) c.push('in-squad');
+        const v = view.votes ? view.votes[id] : undefined;
+        if (v === 'down') c.push('vote-down');
+        else if (v === true) c.push('vote-yes');
+        else if (v === false) c.push('vote-no');
+        if (view.late && view.late.has(id)) c.push('is-late');
+        const f = view.fate ? view.fate[id] : null;
+        const m = (view.marks && view.marks[id]) || 0;
+        if (f) c.push('sure-' + f);
+        else if (m) c.push('mark-' + m);
+        if (view.speaking === id) c.push('is-speaking');
+        if (view.target === id) c.push('is-target');
+        if (view.dim && view.dim.has(id)) c.push('is-dim');
         p.g.setAttribute('class', c.join(' '));
-        p.markT.textContent = !k.alive ? '' : sure === 'human' ? '' : sure === 'vamp' ? '✕' : MARKS[k.mark || 0];
-        p.pipEls.forEach((e, j) => e.setAttribute('class', j < k.hp ? 'pip' : 'pip off'));
+        p.markT.textContent = f === 'vamp' ? '✕' : f === 'human' ? '' : MARKS[m];
       }
     },
     center(top, main, sub) {

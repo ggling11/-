@@ -1,24 +1,35 @@
-// KNELL — 밤의 흐름. 표지 → 서막 → [저녁기도 → 전투 → 종 → 한밤 → 새벽기도] × 5 → 월식 → 결말
-import { KNIGHTS, KNIGHT, SQUIRE, img, ROMAN, HOURS, RULES_TEXT, BATTLE_RULES, BEASTS, beastForNight, bossBeast, countWord } from './data.js';
-import * as L from './logic.js';
-import { createBattle, createBot } from './battle.js';
-import { createBattleView } from './battleview.js';
-import { createRose } from './rose.js';
+// KNELL — 원탁. 화면과 손.
+// 판의 진행은 director.js가 굴리고, 여기는 그 진행이 부르는 손(io)을 화면으로 채운다.
 import { audio } from './audio.js';
 import { fx } from './fx.js';
 import { store } from './store.js';
+import { YOU, newTable, mulberry32, shuffle, teamSize } from './table.js';
+import { createTableMinds } from './minds.js';
+import { newGame, playGame } from './director.js';
+import { KNIGHTS, KNIGHT, PERSONAS, SQUIRE, img, nameOf, traits, ORD, ROMAN, NUMS } from './cast.js';
+import { lineFor, reactionFor, youLine, LUCIA } from './lines.js';
+import { RULES_TEXT } from './text.js';
+import { createRose } from './rose.js';
 import * as scenes from './scenes.js';
 
 const $ = (id) => document.getElementById(id);
+const ABORT = Symbol('abort');
 const S = {
-  st: null, // 런 상태 (logic.js)
+  G: null,
   rose: null,
-  sel: { squad: [], keeper: null, mode: 'squad' },
-  marking: false,
-  lastPick: null,
-  battle: null,
-  view: null,
-  busy: false,
+  view: {},
+  used: new Set(),
+  lrand: Math.random,
+  run: null,
+  queue: [], // 이어 하기: 다시 흘려보낼 지난 선택들
+  gen: 0,
+  onTap: null,
+  pickTap: null,
+  auto: null, // 검사용: 손을 대신 채우는 함수
+  instant: false,
+  sheetDone: null,
+  last: null,
+  hinted: new Set(),
 };
 
 function h(tag, cls, html) {
@@ -27,711 +38,913 @@ function h(tag, cls, html) {
   if (html != null) e.innerHTML = html;
   return e;
 }
-const chip = (id, st) => `<span class="chip${st && !st.k[id].alive ? ' dead' : ''}"><i style="background-image:url(${img(id, 'face')})"></i>${KNIGHT[id].name}</span>`;
-const chips = (ids, st) => ids.map((id) => chip(id, st)).join('');
-
 function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
 }
+const fast = () => S.queue.length > 0;
+const sleep = (ms) => (fast() || S.instant ? Promise.resolve() : new Promise((r) => setTimeout(r, ms)));
+const sirName = (id) => (id === YOU ? '단장님' : KNIGHT[id].name + ' 경');
 
-// ───────────────────────── 표지
-function initTitle() {
-  const rose = createRose($('titleRose'), { seats: KNIGHTS.map((k) => k.id), plain: true });
-  const k = {};
-  for (const kd of KNIGHTS) k[kd.id] = { alive: true, hp: kd.hp, maxHp: kd.hp };
-  rose.update({ k });
-  $('btnStart').onclick = () => {
-    audio.unlock();
-    audio.tollLow();
-    startRun(true);
-  };
-  $('btnContinue').onclick = () => {
-    audio.unlock();
-    audio.ui();
-    resumeRun();
-  };
-  $('btnRules').onclick = () => {
-    audio.unlock();
-    audio.ui();
-    openRules();
-  };
-  $('btnAssist').onclick = () => {
-    store.data.settings.assist = !store.data.settings.assist;
-    store.save();
-    audio.unlock();
-    audio.ui();
-    syncTitle();
-  };
-  $('btnSound').onclick = () => {
-    store.data.settings.sound = !store.data.settings.sound;
-    store.save();
-    audio.setMuted(!store.data.settings.sound);
-    audio.unlock();
-    audio.ui();
-    syncTitle();
-  };
-  syncTitle();
+// ───────────────────────── 말 상자
+function setSay(who, text, to) {
+  const face = $('sayFace');
+  face.className = 'say-face' + (who === YOU ? ' you' : '');
+  face.style.backgroundImage = who === YOU ? '' : `url(${img(who, 'face')})`;
+  $('sayName').innerHTML = (who === SQUIRE.id ? SQUIRE.name : nameOf(who)) + (to ? `<small>→ ${nameOf(to)}</small>` : '');
+  $('say').classList.toggle('narr', who === SQUIRE.id);
+  $('sayText').textContent = text;
 }
-
-function syncTitle() {
-  const s = store.data.settings;
-  $('btnAssist').textContent = '종지기의 귀 ' + (s.assist ? '켜짐' : '꺼짐');
-  $('btnAssist').setAttribute('aria-pressed', String(s.assist));
-  $('btnSound').textContent = '소리 ' + (s.sound ? '켜짐' : '꺼짐');
-  $('btnSound').setAttribute('aria-pressed', String(s.sound));
-  const run = store.data.run;
-  $('btnContinue').hidden = !(run && run.phase !== 'end');
-  if (run && run.phase !== 'end') $('btnContinue').textContent = `이어서 한다 · 제 ${ROMAN[run.night]} 야`;
-}
-
-function toTitle() {
-  S.st = null;
-  audio.ambient('off');
-  syncTitle();
-  show('title');
-}
-
-// ───────────────────────── 런
-async function startRun(withIntro) {
-  S.st = L.newRun({ seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0, knights: KNIGHTS, assist: store.data.settings.assist });
-  store.data.meta.runs++;
-  S.rose = null;
-  audio.ambient('hall');
-  if (withIntro) {
-    show('scene');
-    await scenes.intro();
-  }
-  enterVespers();
-}
-
-function resumeRun() {
-  S.st = JSON.parse(JSON.stringify(store.data.run));
-  S.rose = null;
-  audio.ambient('hall');
-  if (S.st.phase === 'lauds') enterLauds();
-  else enterVespers();
-}
-
-function save() {
-  store.data.run = JSON.parse(JSON.stringify(S.st));
-  store.save();
-}
-
-const isEclipse = () => S.st.night >= S.st.nights;
-
-function enterVespers() {
-  const st = S.st;
-  st.phase = 'vespers';
-  S.sel = { squad: [], keeper: null, mode: 'squad' };
-  S.marking = false;
-  S.lastPick = null;
-  save();
-  show('hub');
-  audio.ambient('hall');
-  refreshHub();
-}
-
-function enterLauds() {
-  const st = S.st;
-  st.phase = 'lauds';
-  S.marking = false;
-  const d = L.deduce(st);
-  if (d.worlds === 1 && !st.solvedNight) st.solvedNight = st.night;
-  save();
-  show('hub');
-  audio.ambient('hall');
-  refreshHub();
-}
-
-// ───────────────────────── 장미창 화면
-function knowledge() {
-  const st = S.st;
-  const d = L.deduce(st);
-  const plain = L.plainFacts(st);
-  const sure = {};
-  for (const id of st.seats) sure[id] = st.assist ? d.k[id].sure || plain[id] || null : plain[id] || null;
-  return { d, sure };
-}
-
-function refreshHub() {
-  const st = S.st;
-  if (!S.rose) S.rose = createRose($('hubRose'), { seats: st.seats, onTap: onPane });
-  // 밤의 표시줄
-  const nights = $('nights');
-  nights.replaceChildren();
-  for (let i = 1; i <= st.nights; i++) {
-    const m = h('span', 'moon' + (i < st.night ? ' past' : i === st.night ? ' now' : '') + (i === st.nights ? ' ecl' : ''));
-    m.title = i === st.nights ? '월식' : `제 ${ROMAN[i]} 야`;
-    nights.appendChild(m);
-  }
-  const gate = $('gate');
-  gate.replaceChildren();
-  for (let i = 0; i < 2; i++) gate.appendChild(h('span', 'seal' + (i < st.gate ? '' : ' broken')));
-  gate.title = `성문의 봉인 ${st.gate} / 2`;
-
-  const { sure } = knowledge();
-  const dim = new Set();
-  if (st.phase === 'vespers' && !S.marking) {
-    for (const id of st.seats) {
-      if (!st.k[id].alive) continue;
-      if (S.sel.mode === 'squad' && !L.canSortie(st, id) && !S.sel.squad.includes(id)) dim.add(id);
-    }
-  }
-  S.rose.update({ k: st.k, squad: st.phase === 'vespers' ? S.sel.squad : [], keeper: st.phase === 'vespers' ? S.sel.keeper : null, sure, dim });
-  const hour = HOURS[st.phase] || HOURS.vespers;
-  S.rose.center(isEclipse() && st.phase === 'vespers' ? 'ECLIPSIS' : 'NOX ' + ROMAN[st.night], hour.name, hour.sub);
-  renderPanel();
-}
-
-function guideText() {
-  const st = S.st;
-  const { squad, keeper } = S.sel;
-  if (S.marking) return '표시할 분을 창에서 눌러 주세요. <i>? 의심 → ○ 결백 → ✕ 혈족</i> 순서로 바뀌어요. 표시는 단장님만의 메모예요.';
-  if (st.phase === 'vespers') {
-    const able = st.seats.filter((id) => L.canSortie(st, id));
-    if (!able.length) return '출정할 수 있는 분이 없어요… 오늘 밤은 문을 걸어 잠그고 버텨야 해요. <em>봉인 하나를 잃어요.</em>';
-    if (S.lastPick && squad.includes(S.lastPick)) {
-      const k = KNIGHT[S.lastPick];
-      const need = squad.length < Math.min(3, able.length) ? '' : !keeper && !isEclipse() ? ' <i>이제 남는 분께 종 조각을 맡겨 주세요.</i>' : '';
-      return `<i>${k.name}</i> — “${k.go}”${need}`;
-    }
-    if (isEclipse()) return '여섯 번째 밤이에요. 달이 가려지면 혈족은 더 숨지 않아요. <em>등을 맡길 세 분</em>을 골라 주세요. 오늘은 불침번이 없어요.';
-    if (!squad.length) {
-      if (st.night === 1) return '단장님, 출정할 <i>세 분</i>을 창에서 골라 주세요. 돌아오시면 제가 종을 울릴게요. 종은 <em>분대 안의 혈족 수만큼</em> 울어요.';
-      return '오늘 밤은 누구에게 등을 맡기시겠어요? <i>물방울</i>은 피를 잃은 분, <i>십자</i>는 쓰러졌던 분이에요. 오늘은 쉬어야 해요.';
-    }
-    if (!keeper) return '남는 분 중 한 분께 <i>종 조각</i>을 맡겨 주세요. 사람이라면 곁자리 두 분 중 혈족의 수를 정확히 세요. 혈족이라면… <em>틀린 수</em>를 말해요.';
-    return `불침번은 <i>${KNIGHT[keeper].name}</i>. 준비가 되면 출정하세요.`;
-  }
-  // 새벽기도
-  const { d } = knowledge();
-  const found = st.evidence.filter((e) => e.t === 'exec' && e.vamp).length;
-  if (found >= st.vampCount) return '종이 조용해요. 성당 안의 혈족은 모두 드러났어요. 이제 남은 밤을 버티기만 하면 돼요.';
-  let tail = '';
-  if (st.assist) tail = d.worlds === 1 ? ' <i>이제 확실해요. 가능한 경우는 하나뿐이에요.</i>' : ` 아직 가능한 경우가 <i>${d.worlds}가지</i> 남았어요.`;
-  else if (d.worlds === 1) tail = ' <i>장부에 적힌 것만으로 이제 둘을 가려낼 수 있어요.</i>';
-  const dawns = st.nights - 1 - st.night;
-  const hurry = dawns <= 0 ? ' <em>월식 전 마지막 새벽이에요.</em>' : dawns === 1 ? ' <em>월식까지 새벽이 한 번 더 남았어요.</em>' : '';
-  return `새벽이에요. 심판대에 세울 분이 있다면 창에서 골라 주세요. 사람을 심판하면 모두의 손이 떨려요.${tail}${hurry}`;
-}
-
-function renderPanel() {
-  const st = S.st;
-  const p = $('panel');
-  const { squad, keeper, mode } = S.sel;
-  const hour = HOURS[st.phase] || HOURS.vespers;
-  const eclipse = isEclipse();
-  let html = `<div class="hour"><b>${hour.name}</b><span>${eclipse ? '월식' : `제 ${ROMAN[st.night]} 야`} · ${hour.sub}</span>`;
-  if (st.phase === 'vespers') html += `<span class="threat">${eclipse ? '달이 가려진다' : '성문 밖: ' + beastForNight(st.night).name}</span>`;
-  html += `</div><div class="guide"><img src="${img(SQUIRE.id, 'face')}" alt="${SQUIRE.title} ${SQUIRE.name}"><p>${guideText()}</p></div>`;
-
-  if (st.phase === 'vespers') {
-    const able = st.seats.filter((id) => L.canSortie(st, id));
-    const slot = (id) => `<i class="slot${id ? ' filled' : ''}"${id ? ` style="background-image:url(${img(id, 'face')})"` : ''}></i>`;
-    html += `<div class="slots">
-      <button class="slot-group squad${mode === 'squad' ? ' active' : ''}" data-mode="squad" aria-pressed="${mode === 'squad'}"><span class="cap">출정</span>${[0, 1, 2].map((i) => slot(squad[i])).join('')}</button>`;
-    if (!eclipse) html += `<button class="slot-group keeper${mode === 'keeper' ? ' active' : ''}" data-mode="keeper" aria-pressed="${mode === 'keeper'}"><span class="cap">불침번</span>${slot(keeper)}</button>`;
-    html += '</div>';
-    const stayers = L.aliveIds(st).filter((id) => !squad.includes(id));
-    const ready = able.length ? squad.length >= 1 && (eclipse || keeper || !stayers.length) : true;
-    html += `<div class="actions"><button class="btn btn-quiet btn-narrow" id="btnMark" aria-pressed="${S.marking}">표시</button>
-      <button class="btn btn-primary" id="btnGo"${ready ? '' : ' disabled'}>${able.length ? (squad.length && squad.length < Math.min(3, able.length) ? `${countWord(squad.length)} 명으로 출정한다` : '출정한다') : '문을 잠그고 버틴다'}</button></div>`;
-  } else {
-    html += `<div class="actions"><button class="btn btn-quiet btn-narrow" id="btnMark" aria-pressed="${S.marking}">표시</button>
-      <button class="btn" id="btnPass">심판 없이 밤을 넘긴다</button></div>`;
-  }
-  p.innerHTML = html;
-
-  $('btnMark').onclick = () => {
-    S.marking = !S.marking;
-    audio.ui();
-    refreshHub();
-  };
-  for (const b of p.querySelectorAll('.slot-group')) {
-    b.onclick = () => {
-      S.sel.mode = b.dataset.mode;
-      S.marking = false;
-      audio.ui();
-      refreshHub();
-    };
-  }
-  if ($('btnGo')) $('btnGo').onclick = depart;
-  if ($('btnPass')) $('btnPass').onclick = () => {
-    if (S.busy) return;
-    audio.ui();
-    nextNight();
-  };
-}
-
-function onPane(id) {
-  const st = S.st;
-  const k = st.k[id];
-  audio.unlock();
-  if (S.marking) {
-    if (!k.alive) return;
-    k.mark = ((k.mark || 0) + 1) % 4;
-    audio.ui();
-    save();
-    return refreshHub();
-  }
-  if (!k.alive) return openKnight(id);
-  if (st.phase === 'lauds') return openTribunal(id);
-  if (st.phase !== 'vespers') return;
-  const sel = S.sel;
-  const eclipse = isEclipse();
-  if (sel.squad.includes(id)) {
-    sel.squad = sel.squad.filter((x) => x !== id);
-    sel.mode = 'squad';
-  } else if (sel.keeper === id) {
-    sel.keeper = null;
-    sel.mode = 'keeper';
-  } else if (sel.mode === 'squad' && sel.squad.length < 3 && L.canSortie(st, id)) {
-    sel.squad.push(id);
-    S.lastPick = id;
-    if (sel.squad.length === 3 && !eclipse && !sel.keeper) sel.mode = 'keeper';
-  } else if (sel.mode === 'squad' && !L.canSortie(st, id)) {
-    // 쉬어야 하는 기사는 불침번만 설 수 있다
-    if (!eclipse) {
-      sel.keeper = id;
-    } else return openKnight(id);
-  } else if (!eclipse) {
-    sel.keeper = id;
-  } else return;
-  audio.pick();
-  refreshHub();
-}
-
-// ───────────────────────── 출정
-async function depart() {
-  if (S.busy) return;
-  const st = S.st;
-  const squad = S.sel.squad.slice();
-  const keeper = S.sel.keeper;
-  S.busy = true;
-  try {
-    if (isEclipse()) return await eclipseNight(squad);
-    st.phase = 'battle';
-    let result;
-    if (squad.length) {
-      const ease = squad.filter((id) => st.k[id].vamp).length;
-      result = await runBattle({ beast: beastForNight(st.night), squad, ease, label: `제 ${ROMAN[st.night]} 야` });
-      tally(result);
-    } else {
-      result = { won: false, hp: {}, ko: [] };
-      show('scene');
-      await scenes.notice('CLAUSTRUM', '문을 잠갔다', '성문을 지킬 기사가 없다.\n밤이 문을 두드렸고, 봉인 하나가 깨졌다.', '밤이 깊어진다');
-    }
-    const rec = L.resolveNight(st, { squad, keeper, battle: result });
-    st.phase = 'bell';
-    show('scene');
-    audio.ambient('hall');
-    if (squad.length) await scenes.bell(st, rec);
-    await scenes.matins(st, rec);
-    if (st.gate <= 0) return await finish(false, 0);
-    enterLauds();
-  } finally {
-    S.busy = false;
-  }
-}
-
-function tally(result) {
-  const s = S.st.stats;
-  s.hap += result.stats.hap;
-  s.perfect += result.stats.perfect + result.stats.twin;
-  s.hits += result.stats.hits + result.stats.flinch;
-}
-
-function runBattle({ beast, squad, ease, label, eclipse }) {
-  return new Promise((resolve) => {
-    const st = S.st;
-    show('battle');
-    audio.ambient('field');
-    $('battleResult').hidden = true;
-    const defs = squad.map((id) => ({ ...KNIGHT[id], hp: st.k[id].hp, maxHp: st.k[id].maxHp }));
-    const tutorial = !beast.boss && squad.length >= 2 && (store.data.hints.tutorial | 0) < 1;
-    const battle = createBattle({ squad: defs, beast, ease, tremor: st.guilt, seed: (st.seed + st.night * 101 + st.rngCalls * 13) >>> 0, tutorial });
-    const banner = $('battleBanner');
-    const setBanner = (html) => {
-      banner.hidden = !html;
-      if (html) banner.innerHTML = html;
-    };
-    setBanner(tutorial ? '짐승이 한 기사를 노립니다. <b>고리가 닫히는 순간</b>을 기다리세요.' : null);
-    S.battle = battle;
-    S.view = createBattleView({
-      canvas: $('arena'),
-      battle,
-      nightLabel: label,
-      eclipse: !!eclipse,
-      hints: store.data.hints,
-      banner: setBanner,
-      onEnd: (result, info) => {
-        if (tutorial) store.data.hints.tutorial = 1;
-        store.save();
-        showResult(result, info, beast).then(() => {
-          S.view.destroy();
-          S.view = null;
-          S.battle = null;
-          resolve(result);
-        });
-      },
-    });
-  });
-}
-
-function showResult(result, info, beast) {
+function typeAndWait(text) {
   return new Promise((res) => {
-    const box = $('battleResult');
-    const s = result.stats;
-    box.className = 'battle-result' + (result.won ? '' : ' lost');
-    let html = `<p class="scene-kicker">${result.won ? 'VICTORIA' : 'CLADES'}</p><h2>${result.won ? (beast.boss ? '참했다' : '격퇴') : '패퇴'}</h2>`;
-    if (result.won) {
-      html += `<dl class="tally"><dt>합</dt><dd>${s.hap}</dd><dt>완벽한 합</dt><dd>${s.perfect}</dd>${s.twin ? `<dt>맞받기</dt><dd>${s.twin}</dd>` : ''}${s.riposte ? `<dt>되받아치기</dt><dd>${s.riposte}</dd>` : ''}<dt>가장 길게 이어진 합</dt><dd>${s.maxCombo}</dd><dt>받지 못한 공격</dt><dd>${s.hits + s.flinch}</dd></dl>`;
-      if (info.hesitated > 0) html += `<p class="omen">짐승이 ${countWord(info.hesitated)} 번 머뭇거렸다.<br>밤의 짐승은 혈족 앞에서만 머뭇거린다.</p>`;
-    } else {
-      html += `<p class="scene-text">${beast.boss || S.st.night >= S.st.nights ? '분대가 모두 쓰러졌다.' : '분대가 모두 쓰러졌다.\n성문의 봉인이 하나 깨진다.'}</p>`;
+    const el = $('sayText');
+    const next = $('sayNext');
+    if (S.auto || S.instant) {
+      el.textContent = text;
+      return void setTimeout(res, 0);
     }
-    html += `<button class="btn ${result.won ? 'btn-primary' : ''}" id="btnAfter">${result.won ? (beast.night >= S.st.nights ? '달이 물러간다' : '귀환한다') : '물러난다'}</button>`;
-    box.innerHTML = html;
-    box.hidden = false;
-    $('btnAfter').onclick = () => {
+    let i = 0;
+    let done = false;
+    el.textContent = '';
+    next.hidden = true;
+    const finish = () => {
+      clearInterval(timer);
+      el.textContent = text;
+      done = true;
+      next.hidden = false;
+    };
+    const timer = setInterval(() => {
+      i += 2;
+      el.textContent = text.slice(0, i);
+      if (i >= text.length) finish();
+    }, 24);
+    S.onTap = () => {
+      if (!done) return finish();
+      S.onTap = null;
+      next.hidden = true;
       audio.ui();
-      box.hidden = true;
       res();
     };
   });
 }
-
-// ───────────────────────── 월식
-async function eclipseNight(squad) {
-  const st = S.st;
-  st.phase = 'battle';
-  const vamps = L.aliveVamps(st);
-  show('scene');
-  await scenes.eclipse(st, squad, vamps);
-  const fighters = squad.filter((id) => !st.k[id].vamp);
-  if (!fighters.length) {
-    await scenes.notice('ECLIPSIS', '아무도 남지 않았다', '분대에 사람이 없다.\n성문 앞에는 혈족만이 서 있다.', '…');
-    return finish(false, vamps.length);
-  }
-  const beasts = vamps.length ? vamps.map((v, i) => bossBeast(KNIGHT[v], st.feeds, i)) : [BEASTS.find((b) => b.id === 'eye')];
-  let won = true;
-  for (const beast of beasts) {
-    const live = fighters.filter((id) => st.k[id].hp > 0);
-    // 두 번째 혈족 앞에서: 서 있는 기사는 숨을 고른다
-    if (beast !== beasts[0]) for (const id of live) st.k[id].hp = Math.min(st.k[id].maxHp, st.k[id].hp + 1);
-    if (!live.length) {
-      won = false;
-      break;
-    }
-    const result = await runBattle({ beast, squad: live, ease: 0, label: '월식', eclipse: true });
-    tally(result);
-    for (const id of live) st.k[id].hp = Math.max(0, result.hp[id]);
-    if (!result.won) {
-      won = false;
-      break;
-    }
-    if (beast.boss) {
-      st.k[beast.boss].alive = false;
-      st.k[beast.boss].fate = 'slain';
-    }
-  }
-  return finish(won, vamps.length);
+async function speak(who, text, target) {
+  if (fast() || !text) return;
+  S.view.speaking = who === SQUIRE.id ? null : who;
+  S.view.target = target || null;
+  render();
+  setSay(who, '', target);
+  await typeAndWait(text);
+  S.view.speaking = null;
+  S.view.target = null;
+  render();
+}
+const lucia = (text) => speak(SQUIRE.id, text);
+function note(html) {
+  $('note').innerHTML = html || '';
 }
 
-async function finish(won, bossesFaced) {
-  const st = S.st;
-  L.judgeEnding(st, { eclipseWon: won, bossesFaced });
-  store.data.meta.endings[st.ending.key] = (store.data.meta.endings[st.ending.key] | 0) + 1;
+// ───────────────────────── 손(단추)
+function setDock(...nodes) {
+  $('dock').className = 'dock2';
+  $('dock').replaceChildren(...nodes.filter(Boolean));
+}
+// 첫 판에만 보이는 한 줄 길잡이
+const HINT = {
+  night: '얼굴을 누르면 그 사람의 수첩이 열린다.',
+  talk: '기사들은 당신 말을 듣고 생각을 바꾼다. 당신을 믿는 만큼만.',
+  vote: '흰 돌이 넷이면 나간다. 누가 무슨 돌을 냈는지는 장부에 남는다.',
+  card: '패는 섞여서 뒤집힌다. 누가 낸 패인지는 남지 않는다.',
+  propose: '얼굴이나 이름을 눌러 고른다. 자기를 넣어도 되고 빼도 된다.',
+};
+function hint(k) {
+  if (!S.run || !S.run.first || S.hinted.has(k)) return;
+  S.hinted.add(k);
+  note(HINT[k]);
+}
+function btn(label, cls, fn, small) {
+  const b = h('button', 'btn ' + (cls || ''));
+  b.appendChild(document.createTextNode(label));
+  if (small) b.appendChild(h('small', null, small));
+  b.onclick = () => {
+    audio.unlock();
+    audio.ui();
+    fn();
+  };
+  return b;
+}
+function chip(id, fn, pressed) {
+  const c = h('button', 'chip2' + (id === YOU ? ' plain' : ''));
+  if (id !== YOU) {
+    const i = h('i');
+    i.style.backgroundImage = `url(${img(id, 'face')})`;
+    c.appendChild(i);
+  }
+  c.appendChild(document.createTextNode(nameOf(id)));
+  c.dataset.id = id;
+  if (pressed != null) c.setAttribute('aria-pressed', String(pressed));
+  c.onclick = () => {
+    audio.unlock();
+    audio.pick();
+    fn();
+  };
+  return c;
+}
+
+// 당신의 선택을 받는다. 이어 하기 때는 적어 둔 것을 그대로 돌려준다.
+async function input(kind, ctx, live) {
+  let v;
+  if (S.queue.length) v = S.queue.shift().v;
+  else {
+    render();
+    updateTop();
+    v = S.auto ? S.auto(kind, ctx) : await live();
+    setDock();
+  }
+  S.run.inputs.push({ k: kind, v });
+  store.save();
+  return v;
+}
+
+// ───────────────────────── 장미창과 위 줄
+function render() {
+  if (S.rose) S.rose.update({ ...S.view, marks: S.run ? S.run.marks : {} });
+}
+function updateTop() {
+  const st = S.G.st;
+  const ms = st.log.filter((e) => e.t === 'mission');
+  const nights = $('nights');
+  nights.replaceChildren();
+  for (let i = 0; i < st.rules.nights; i++) {
+    const m = ms[i];
+    const d = h('span', 'moon' + (m ? (m.ok ? ' held' : ' breach') : i === st.night && st.phase !== 'over' ? ' now' : ''));
+    d.title = `${ORD[i]} 밤` + (m ? (m.ok ? ' · 지켰다' : ` · 종 ${m.blood}번`) : '');
+    nights.appendChild(d);
+  }
+  const rj = $('rejects');
+  rj.replaceChildren();
+  for (let i = 0; i < st.rules.maxRejects; i++) rj.appendChild(h('span', 'seal' + (i < st.attempt ? ' broken' : '')));
+  const tag = $('roleTag');
+  const v = st.vamp[YOU];
+  tag.className = 'role-tag' + (v ? ' vamp' : '');
+  tag.textContent = v ? `혈족 · 동족 ${nameOf(st.seats.find((x) => x !== YOU && st.vamp[x]))}` : '사람';
+  if (S.rose) S.rose.center('NOX', ROMAN[Math.min(st.night, st.rules.nights - 1)], `지킴 ${st.hold} · 뚫림 ${st.breach}`);
+}
+
+// ───────────────────────── 진행이 부르는 손
+const PREVIEW = { accuse: '누구를 몰아세울까.', press: '누구에게 물을까.', vouch: '누구를 감쌀까.' };
+
+function makeIo() {
+  const used = S.used;
+  const io = {
+    async night(G) {
+      const st = G.st;
+      const L = st.seats[st.leader];
+      S.view = { leader: L, team: [], votes: null, late: new Set() };
+      note('');
+      render();
+      updateTop();
+      if (!fast()) audio.tollLow();
+      hint('night');
+      await lucia(LUCIA.night(st.night, teamSize(st)) + '\n' + LUCIA.leader(sirName(L), L === YOU));
+    },
+
+    youPropose(G, { forced }) {
+      const st = G.st;
+      const n = teamSize(st);
+      return input('propose', { n, seats: st.seats }, () =>
+        new Promise((res) => {
+          const pick = new Set();
+          S.view = { ...S.view, leader: YOU, team: [], pick, votes: null };
+          setSay(SQUIRE.id, `종줄은 단장님 손에 있어요. ${NUMS[n]}을 고르세요.` + (forced ? '\n이 조는 표 없이 나가요.' : ''));
+          const chips = h('div', 'chips');
+          const ok = btn('', 'btn-primary', () => {
+            if (pick.size !== n) return;
+            S.pickTap = null;
+            S.view.pick = null;
+            res([...pick]);
+          });
+          const refresh = () => {
+            for (const c of chips.children) c.setAttribute('aria-pressed', String(pick.has(c.dataset.id)));
+            ok.disabled = pick.size !== n;
+            ok.firstChild.textContent = pick.size === n ? '이 조로 간다' : `${NUMS[n]}을 고른다 (${pick.size}/${n})`;
+            render();
+          };
+          const toggle = (id) => {
+            if (pick.has(id)) pick.delete(id);
+            else if (pick.size < n) pick.add(id);
+            refresh();
+          };
+          for (const id of st.seats) chips.appendChild(chip(id, () => toggle(id), false));
+          S.pickTap = toggle;
+          setDock(chips, ok);
+          hint('propose');
+          refresh();
+        }),
+      );
+    },
+
+    async proposal(G, rec) {
+      S.view = { ...S.view, leader: rec.leader, team: rec.team.slice(), pick: null, votes: null, late: new Set() };
+      note('');
+      render();
+      updateTop();
+      if (rec.forced) await lucia(LUCIA.forced);
+      await speak(rec.leader, lineFor(rec, used, S.lrand));
+      if (!rec.forced && rec.attempt === G.st.rules.maxRejects - 1) await lucia(LUCIA.lastChance);
+    },
+
+    async say(G, rec) {
+      await speak(rec.who, lineFor(rec, used, S.lrand), rec.target);
+    },
+
+    youTalk(G, ctx) {
+      const others = G.st.seats.filter((x) => x !== YOU);
+      return input('talk', { others, when: ctx.when }, () =>
+        new Promise((res) => {
+          const choose = (verb) => {
+            setSay(YOU, PREVIEW[verb]);
+            const chips = h('div', 'chips');
+            for (const id of others) chips.appendChild(chip(id, () => res({ verb, target: id })));
+            setDock(chips, btn('돌아간다', 'btn-quiet', home));
+          };
+          function home() {
+            setSay(SQUIRE.id, ctx.when === 'proposal' ? '돌을 쥐기 전에, 한마디 하실래요?' : '패가 뒤집혔어요. 한마디 하실래요?');
+            setDock(
+              btn('몰아세운다', '', () => choose('accuse'), '의심을 원탁에 올린다'),
+              btn('캐묻는다', '', () => choose('press'), '누굴 보는지 묻는다'),
+              btn('감싼다', '', () => choose('vouch'), '보증을 선다'),
+              btn('지켜본다', 'btn-quiet', () => res(null), '말하지 않는다'),
+            );
+            $('dock').classList.add('four');
+            hint('talk');
+          }
+          home();
+        }),
+      );
+    },
+
+    youReply(G, rec) {
+      return input('reply', { from: rec.who }, () =>
+        new Promise((res) => {
+          setDock(
+            btn(youLine('reply', null, { style: 'deny' }), '', () => res('deny')),
+            btn(youLine('counter', rec.who), '', () => res('counter')),
+            btn('……', 'btn-quiet', () => res('shrug'), '대꾸하지 않는다'),
+          );
+          $('dock').classList.add('stack');
+        }),
+      );
+    },
+
+    youSuspect(G, asker) {
+      const others = G.st.seats.filter((x) => x !== YOU);
+      return input('suspect', { others, asker }, () =>
+        new Promise((res) => {
+          const chips = h('div', 'chips');
+          for (const id of others) chips.appendChild(chip(id, () => res(id)));
+          setDock(chips, btn(youLine('none', null), 'btn-quiet', () => res(null)));
+        }),
+      );
+    },
+
+    youVote(G, rec) {
+      return input('vote', { team: rec.team }, () =>
+        new Promise((res) => {
+          setSay(SQUIRE.id, `돌을 쥐세요.\n${rec.team.map(nameOf).join(', ')}.`);
+          setDock(btn('흰 돌', 'btn-white', () => res(true), '이 조를 내보낸다'), btn('검은 돌', 'btn-black', () => res(false), '이 조를 엎는다'));
+          hint('vote');
+        }),
+      );
+    },
+
+    async votes(G, rec, hes) {
+      const st = G.st;
+      const start = st.seats.indexOf(rec.leader);
+      const order = st.seats.map((_, i) => st.seats[(start + i) % st.seats.length]);
+      const votes = {};
+      const late = new Set(order.filter((id) => hes[id]));
+      S.view.votes = votes;
+      S.view.late = new Set();
+      for (const id of order) {
+        if (late.has(id)) continue;
+        votes[id] = 'down';
+        render();
+        await sleep(110);
+      }
+      if (late.size) {
+        S.view.late = new Set(late);
+        render();
+        await sleep(1250);
+        for (const id of late) {
+          votes[id] = 'down';
+          S.view.late.delete(id);
+          render();
+          if (!fast()) audio.pick();
+          await sleep(260);
+        }
+        note(`<b>${[...late].map(nameOf).join(', ')}</b> — 돌이 늦었다`);
+      }
+      await sleep(700);
+      for (const id of order) votes[id] = rec.votes[id];
+      render();
+      if (!fast()) audio.pick();
+      if (S.rose) S.rose.center(rec.pass ? '나간다' : '엎어졌다', `${rec.yes} : ${st.seats.length - rec.yes}`, '흰 돌 : 검은 돌');
+      await lucia(rec.pass ? LUCIA.pass(rec.yes, st.seats.length - rec.yes) : LUCIA.fail(rec.yes, st.seats.length - rec.yes));
+      updateTop();
+    },
+
+    youCard(G, team) {
+      const st = G.st;
+      const v = st.vamp[YOU];
+      const partner = st.seats.find((x) => x !== YOU && st.vamp[x]);
+      return input('card', { vamp: v }, () =>
+        new Promise((res) => {
+          setSay(
+            SQUIRE.id,
+            v
+              ? '패를 엎어 내세요.' + (team.includes(partner) ? `\n${sirName(partner)}도 같은 조예요. 둘 다 피를 내면 종이 두 번 울어요.` : '')
+              : '패를 엎어 내세요.\n사람은 지킴만 낼 수 있어요.',
+          );
+          if (v) setDock(btn('지킴', 'btn-white', () => res('guard'), '이 밤은 넘긴다'), btn('피', 'btn-blood', () => res('blood'), '성문을 연다'));
+          else setDock(btn('지킴을 낸다', 'btn-white', () => res('guard')));
+          hint('card');
+        }),
+      );
+    },
+
+    async cards(G, rec, hes, faces) {
+      const st = G.st;
+      const after = () => {
+        S.view = { ...S.view, team: [], votes: null, late: new Set(), leader: st.phase === 'over' ? null : st.seats[st.leader] };
+        render();
+      };
+      if (fast()) return after();
+      const tray = $('tray');
+      tray.replaceChildren();
+      tray.hidden = false;
+      setDock();
+      setSay(SQUIRE.id, LUCIA.cards(rec.cards));
+      const cards = [];
+      const put = (id) => {
+        const c = h('div', 'pcard');
+        const who = h('div', 'who' + (id === 'night' ? ' night' : ''));
+        if (id === 'night') who.textContent = '밤';
+        else if (id !== YOU) who.style.backgroundImage = `url(${img(id, 'face')})`;
+        const flip = h('div', 'flip');
+        flip.append(h('div', 'face back'), h('div', 'face front'));
+        c.append(who, flip);
+        tray.appendChild(c);
+        cards.push(c);
+        return c;
+      };
+      const lateNames = [];
+      for (const id of rec.team) {
+        const c = put(id);
+        if (hes[id]) {
+          c.classList.add('late');
+          await sleep(1300);
+          c.classList.remove('late');
+          lateNames.push(nameOf(id));
+        }
+        audio.pick();
+        await sleep(300);
+      }
+      if (lateNames.length) note(`<b>${lateNames.join(', ')}</b> — 패가 늦었다`);
+      put('night');
+      await sleep(650);
+      for (const c of cards) c.classList.add('mixed');
+      tray.classList.add('shuffle');
+      await sleep(700);
+      tray.classList.remove('shuffle');
+      // 한 장씩. 같은 손짓, 같은 소리. 마지막 장 앞에서만 숨을 고른다.
+      let tolls = 0;
+      for (let i = 0; i < faces.length; i++) {
+        const last = i === faces.length - 1;
+        if (last) audio.heartbeat();
+        await sleep(last ? 1500 : 620 + i * 90);
+        const c = cards[i];
+        const blood = faces[i] === 'blood';
+        c.querySelector('.front').textContent = blood ? '피' : '지킴';
+        c.classList.add('open');
+        if (blood) {
+          c.classList.add('blood');
+          tolls++;
+          audio.toll();
+          if (S.rose) S.rose.toll();
+          const f = h('div', 'flash go red');
+          $('hub').appendChild(f);
+          setTimeout(() => f.remove(), 600);
+          await sleep(500);
+        } else audio.pick();
+      }
+      await sleep(600);
+      if (!tolls) audio.silence();
+      updateTop();
+      await lucia(LUCIA['toll' + Math.min(3, rec.blood)]);
+      tray.hidden = true;
+      const npc = rec.team.filter((x) => x !== YOU);
+      const who = npc.length ? npc[Math.floor(S.lrand() * npc.length)] : null;
+      if (who) await speak(who, reactionFor(who, rec.blood > 0, used, S.lrand));
+      after();
+    },
+
+    async over(G) {
+      await finish(G);
+    },
+  };
+  // 판을 접었으면 남은 진행은 멈춘다
+  const gen = S.gen;
+  for (const k of Object.keys(io)) {
+    const fn = io[k];
+    io[k] = async (...a) => {
+      if (gen !== S.gen) throw ABORT;
+      const r = await fn(...a);
+      if (gen !== S.gen) throw ABORT;
+      return r;
+    };
+  }
+  return io;
+}
+
+// ───────────────────────── 끝
+function askNaming(G) {
+  const others = G.st.seats.filter((x) => x !== YOU);
+  return new Promise((res) => {
+    const pick = new Set();
+    S.view = { leader: null, team: [], pick, votes: null, late: new Set() };
+    setSay(SQUIRE.id, '성문은 버텼어요.\n동이 트기 전에, 이름 둘을 부르세요.');
+    note('');
+    const chips = h('div', 'chips');
+    const ok = btn('이 둘이다', 'btn-blood', () => {
+      if (pick.size !== 2) return;
+      S.pickTap = null;
+      res([...pick]);
+    });
+    const refresh = () => {
+      for (const c of chips.children) c.setAttribute('aria-pressed', String(pick.has(c.dataset.id)));
+      ok.disabled = pick.size !== 2;
+      render();
+    };
+    const toggle = (id) => {
+      if (id === YOU) return;
+      if (pick.has(id)) pick.delete(id);
+      else if (pick.size < 2) pick.add(id);
+      refresh();
+    };
+    for (const id of others) chips.appendChild(chip(id, () => toggle(id), false));
+    S.pickTap = toggle;
+    setDock(chips, ok);
+    refresh();
+  });
+}
+
+function updateBook(G) {
+  const st = G.st;
+  const book = store.data.meta.book;
+  for (const id of st.seats) {
+    if (id === YOU) continue;
+    const b = (book[id] = book[id] || { g: 0, v: 0, vl: [0, 0], hl: [0, 0], vc: [0, 0], hc: [0, 0], vr: [0, 0, 0], hr: [0, 0, 0] });
+    const v = st.vamp[id];
+    b.g++;
+    if (v) b.v++;
+    const L = v ? b.vl : b.hl;
+    const C = v ? b.vc : b.hc;
+    const R = v ? b.vr : b.hr;
+    L[1] += st.log.filter((e) => e.t === 'vote').length;
+    C[1] += st.log.filter((e) => e.t === 'mission' && e.team.includes(id)).length;
+    for (const t of G.tells) if (t.id === id) (t.kind === 'vote' ? L : C)[0]++;
+    for (const e of st.log) {
+      if (e.t !== 'say' || e.who !== id) continue;
+      if (e.verb === 'reply' && e.style === 'deny') R[0]++;
+      else if (e.verb === 'accuse' && e.counter) R[1]++;
+      else if (e.verb === 'reply' && e.style === 'shrug') R[2]++;
+    }
+  }
+}
+
+async function finish(G) {
+  const st = G.st;
+  const youV = st.vamp[YOU];
+  const vamps = st.seats.filter((id) => st.vamp[id]);
+  let key;
+  let named = [];
+  S.view = { leader: null, team: [], votes: null, late: new Set() };
+  render();
+  updateTop();
+  if (!youV && st.winner === 'human') {
+    named = await input('name', { others: st.seats.filter((x) => x !== YOU) }, () => askNaming(G));
+    S.pickTap = null;
+    show('scene');
+    for (let i = 0; i < named.length; i++) await scenes.verdict(named[i], st.vamp[named[i]], i < named.length - 1);
+    const hit = named.filter((id) => st.vamp[id]).length;
+    key = hit === 2 ? 'dawn' : hit === 1 ? 'half' : 'blind';
+  } else if (!youV) {
+    await lucia('…세 번째예요. 성문이 열려요.');
+    key = 'fall';
+  } else {
+    named = G.T.pub.top(2).map((x) => x.id);
+    const seen = named.includes(YOU);
+    if (st.winner === 'vamp') {
+      await lucia('…세 번째예요. 단장님, 문이.');
+      key = seen ? 'eclipse' : 'eclipse-clean';
+    } else {
+      await lucia(`성문은 버텼어요. 원탁이 이름 둘을 불러요.\n${named.map(sirName).join(', ')}.`);
+      key = seen ? 'caught' : 'slipped';
+    }
+  }
+  const won = youV ? st.winner === 'vamp' : st.winner === 'human';
+  const meta = store.data.meta;
+  meta.games++;
+  if (won) meta.won++;
+  if (youV) meta.asVamp++;
+  meta.endings[key] = (meta.endings[key] || 0) + 1;
+  updateBook(G);
   store.data.run = null;
   store.save();
+  S.last = { G, key, named };
+
+  const fate = Object.fromEntries(st.seats.filter((id) => id !== YOU || youV).map((id) => [id, st.vamp[id] ? 'vamp' : 'human']));
+  const ms = st.log.filter((e) => e.t === 'mission');
+  const rows = [
+    ['당신의 패', youV ? '혈족' : '사람'],
+    ['밤', ms.map((m) => (m.ok ? '지킴' : `종 ${m.blood}`)).join(' · ')],
+    ['엎어진 조', String(st.log.filter((e) => e.t === 'vote' && !e.pass).length)],
+  ];
+  if (!youV && named.length) rows.push(['부른 이름', named.map((id) => nameOf(id) + (st.vamp[id] ? ' ○' : ' ✕')).join(' · ')]);
+  if (youV) rows.push(['원탁이 꼽은 둘', named.map(nameOf).join(' · ')]);
+  rows.push(['앉은 판 · 이긴 판', `${meta.games} · ${meta.won}`]);
   show('scene');
-  audio.ambient(won ? 'hall' : 'off');
-  const solved = st.solvedNight ? `제 ${ROMAN[st.solvedNight]} 야` : '없었다';
-  const next = await scenes.ending(st, solved);
-  if (next === 'again') startRun(false);
+  audio.ambient('off');
+  let act = await scenes.ending({ key, seats: st.seats, fate, vamps, rows, good: won });
+  while (act === 'review') {
+    await openSheet('복기', reviewNode(G));
+    act = await scenes.endingButtons();
+  }
+  if (act === 'again') startGame();
   else toTitle();
 }
 
-// ───────────────────────── 심판
-function nextNight() {
-  L.advanceNight(S.st);
-  enterVespers();
-}
-
-async function judge(id) {
-  if (S.busy) return;
-  S.busy = true;
-  try {
-    closeSheet();
-    const r = L.execute(S.st, id);
-    show('scene');
-    await scenes.execution(S.st, id, r.vamp);
-    nextNight();
-  } finally {
-    S.busy = false;
-  }
-}
-
-// ───────────────────────── 종이(시트)
-let sheetOnClose = null;
-function openSheet(title, body, onClose) {
+// ───────────────────────── 종이: 장부, 인물, 수첩, 규칙, 복기
+function openSheet(title, node) {
+  if (S.sheetDone) closeSheet();
   $('sheetTitle').textContent = title;
-  const b = $('sheetBody');
-  b.replaceChildren(body);
-  b.scrollTop = 0;
+  $('sheetBody').replaceChildren(node);
+  $('sheetBody').scrollTop = 0;
   $('sheetBack').hidden = false;
-  sheetOnClose = onClose || null;
+  return new Promise((res) => (S.sheetDone = res));
 }
 function closeSheet() {
   $('sheetBack').hidden = true;
-  const f = sheetOnClose;
-  sheetOnClose = null;
-  if (f) f();
+  if (S.sheetDone) {
+    const f = S.sheetDone;
+    S.sheetDone = null;
+    f();
+  }
 }
 
-function evidenceLine(st, e) {
-  if (e.t === 'bell') return `<div class="ev"><span class="tag">종</span><div class="body">${chips(e.squad, st)}</div><span class="n${e.n ? '' : ' zero'}">${e.n}</span></div>`;
-  if (e.t === 'feed') {
-    if (e.where === 'home') {
-      const nb = L.seatNeighbors(st, e.victim).filter((x) => e.stayers.includes(x));
-      return `<div class="ev"><span class="tag blood">피</span><div class="body">${chip(e.victim, st)} 성당에서 피를 잃음<br>그 밤 곁자리에 남은 이: ${nb.length ? chips(nb, st) : '없음'}</div></div>`;
+const WHY = {
+  bled: (n) => `${ORD[n]} 밤 조에 있었다`,
+  led: (n) => `${ORD[n]} 밤 조를 짰다`,
+  yesBlood: (n) => `${ORD[n]} 밤 조에 찬성했다`,
+  noClean: (n) => `${ORD[n]} 밤 조에 반대했다`,
+  held: (n) => `${ORD[n]} 밤에 함께 지켰다`,
+  gut: () => '근거 없이',
+};
+function summary(e) {
+  const t = e.target ? nameOf(e.target) : '';
+  const why = e.reason && WHY[e.reason.k] ? ` (${WHY[e.reason.k](e.reason.night)})` : '';
+  switch (e.verb) {
+    case 'object':
+      return `→ ${t} · 조에서 빼라고 했다${why}`;
+    case 'accuse':
+      return e.counter ? `→ ${t} · 되받았다` : `→ ${t} · 몰아세웠다${why}`;
+    case 'agree':
+      return `→ ${t} · 거들었다`;
+    case 'vouch':
+      return `→ ${t} · 감쌌다${why}`;
+    case 'press':
+      return `→ ${t} · 누굴 보느냐고 물었다`;
+    case 'name':
+      return `→ ${t} · 의심하는 이름으로 댔다${why}`;
+    case 'none':
+      return '이름을 대지 않았다';
+    case 'reply':
+      return e.style === 'deny' ? '아니라고 했다' : e.style === 'deck' ? '밤의 패 탓일 수 있다고 했다' : '대꾸하지 않았다';
+    default:
+      return '';
+  }
+}
+
+function ledgerNode(G, withTruth) {
+  const st = G.st;
+  const box = h('div');
+  const tb = h('table', 'ledger');
+  const head = h('tr');
+  head.appendChild(h('th'));
+  for (const id of st.seats) {
+    const th = h('th');
+    const i = h('i');
+    if (id !== YOU) i.style.backgroundImage = `url(${img(id, 'face')})`;
+    th.append(i, document.createTextNode(nameOf(id)));
+    head.appendChild(th);
+  }
+  head.appendChild(h('th', null, '종'));
+  tb.appendChild(head);
+  for (const p of st.log.filter((e) => e.t === 'propose')) {
+    const v = st.log.find((e) => e.t === 'vote' && e.night === p.night && e.attempt === p.attempt);
+    const m = st.log.find((e) => e.t === 'mission' && e.night === p.night && e.attempt === p.attempt);
+    const tr = h('tr', v && !v.pass ? 'rejected' : '');
+    tr.appendChild(h('td', 'night', `${ROMAN[p.night]}${p.attempt ? '·' + (p.attempt + 1) : ''}`));
+    for (const id of st.seats) {
+      const td = h('td');
+      const c = h('span', 'cell ' + (v ? (v.votes[id] ? 'y' : 'n') : 'none'));
+      if (p.team.includes(id)) c.classList.add('team');
+      if (p.leader === id) c.classList.add('lead');
+      if (G.tells.some((t) => t.night === p.night && t.attempt === p.attempt && t.id === id)) c.classList.add('late');
+      td.appendChild(c);
+      tr.appendChild(td);
     }
-    return `<div class="ev"><span class="tag blood">피</span><div class="body">${chip(e.victim, st)} 출정 중 피를 잃음<br>함께 나간 이: ${chips(e.squad.filter((x) => x !== e.victim), st)}</div></div>`;
+    tr.appendChild(h('td', 'res ' + (m ? (m.ok ? 'ok' : 'bad') : 'no'), m ? (m.ok ? '지킴' : `${m.blood}번`) : v ? (v.pass ? '…' : '엎어짐') : '…'));
+    tb.appendChild(tr);
   }
-  if (e.t === 'nofeed') return `<div class="ev"><span class="tag blood">피</span><div class="body">조용한 밤. 아무도 피를 잃지 않았다.<br>남은 이: ${chips(e.stayers, st)}</div></div>`;
-  if (e.t === 'report') return `<div class="ev"><span class="tag pale">조각</span><div class="body">${chip(e.keeper, st)}의 말: 곁의 ${chips(e.neighbors, st)} 중 혈족</div><span class="n${e.n ? '' : ' zero'}">${e.n}</span></div>`;
-  if (e.t === 'exec') return `<div class="ev"><span class="tag">심판</span><div class="body">${chip(e.id, st)} ${e.vamp ? '<span style="color:var(--gold-hi)">혈족이었다</span>' : '<span style="color:var(--blood-hi)">사람이었다</span>'}</div></div>`;
-  return '';
-}
-
-function openLedger() {
-  const st = S.st;
-  const box = h('div');
-  const { d } = knowledge();
-  const found = st.evidence.filter((e) => e.t === 'exec' && e.vamp).length;
-  let html = `<p>혈족은 ${countWord(st.vampCount)}. 드러난 혈족 ${found}. 조용한 밤이 아니면 매 밤 한 명이 피를 잃는다.</p>`;
-  if (st.assist) {
-    html += `<p style="color:var(--gold)">종지기의 귀: 지금까지의 증거에 맞는 경우는 ${d.worlds}가지.</p>`;
-    if (d.worlds > 1 && d.worlds <= 6) {
-      const ws = L.consistentWorlds(st);
-      html += '<p style="font-size:13.5px;color:var(--bone-dim)">' + ws.map((w) => w.map((id) => KNIGHT[id].name).join(' + ')).join(' / ') + '</p>';
+  box.appendChild(tb);
+  box.appendChild(h('p', 'legend', '흰 원 찬성 · 검은 원 반대 · 금테 조원 · ‘종’ 종줄을 쥔 사람 · 푸른 테 손이 늦었던 사람 · 점선 표 없이 나간 조'));
+  const talk = h('div', 'talklog');
+  let night = -1;
+  for (const e of st.log) {
+    if (e.t !== 'say' || e.verb === 'silent') continue;
+    if (e.night !== night) {
+      night = e.night;
+      talk.appendChild(h('h3', null, `${ORD[night]} 밤의 말`));
     }
+    const lie = withTruth && G.said.find((s) => s.night === e.night && s.attempt === e.attempt && s.who === e.who && s.verb === e.verb && s.target === e.target && s.lie);
+    talk.appendChild(h('p', null, `<b>${nameOf(e.who)}</b> ${summary(e)}` + (lie ? ` <span class="lie">— ${lie.bus ? '동족을 팔았다' : '속셈이 있는 말'}</span>` : '')));
   }
-  if (!st.evidence.length) html += '<p style="margin-top:12px;color:var(--bone-dim)">아직 적힌 것이 없다. 첫 출정이 끝나면 종과 피와 조각의 기록이 여기에 쌓인다.</p>';
-  const nights = [...new Set(st.evidence.map((e) => e.night))];
-  for (const n of nights.reverse()) {
-    html += `<h3>제 ${ROMAN[n]} 야</h3>`;
-    for (const e of st.evidence.filter((x) => x.night === n)) html += evidenceLine(st, e);
-  }
-  box.innerHTML = html;
-  openSheet('장부', box);
+  box.appendChild(talk);
+  return box;
 }
 
-function knightBlock(st, id, withMarks) {
-  const kd = KNIGHT[id];
-  const k = st.k[id];
-  const { sure } = knowledge();
-  const state = [];
-  if (!k.alive) {
-    state.push({ 'executed-human': '<span class="bad">심판됨 · 사람이었다</span>', 'executed-vamp': '심판됨 · 혈족이었다', drained: '<span class="pale">피를 두 번 잃고 죽었다</span>', slain: '월식에 베었다' }[k.fate] || '죽음');
-  } else {
-    state.push(`체력 ${k.hp}/${k.maxHp}`);
-    if (k.weak > 0) state.push('<span class="pale">피를 잃음 · 이번 밤 출정 불가</span>');
-    else if (k.pale > 0) state.push('<span class="pale">피를 한 번 잃었다</span>');
-    if (k.hurt > 0) state.push('<span class="bad">쓰러짐 · 이번 밤 출정 불가</span>');
-    if (sure[id] === 'human') state.push('사람으로 확인됨');
-    if (sure[id] === 'vamp') state.push('<span class="bad">혈족으로 확인됨</span>');
-  }
-  const nb = L.seatNeighbors(st, id).map((x) => KNIGHT[x].name).join(', ');
-  let html = `<div class="who${k.alive ? '' : ' dead'}"><div class="face" style="background-image:url(${img(id, 'face')})"></div><div>
-    <h4>${kd.name}<small>${kd.title} · ${kd.order}</small></h4>
-    <div class="state">${state.join(' · ')}</div>
-    <p><b>${kd.trait.name}</b> ${kd.trait.desc}</p>
-    <p>${kd.bio}</p><p>곁자리: ${nb}</p>`;
-  if (withMarks && k.alive && !sure[id]) {
-    html += `<div class="marks" data-id="${id}">${[['?', 1, '의심'], ['○', 2, '결백'], ['✕', 3, '혈족']].map(([g, v, t]) => `<button data-v="${v}" aria-pressed="${k.mark === v}" aria-label="${t}">${g} ${t}</button>`).join('')}</div>`;
-  }
-  return html + '</div></div>';
-}
-
-function wireMarks(box, redraw) {
-  for (const m of box.querySelectorAll('.marks button')) {
-    m.onclick = () => {
-      const k = S.st.k[m.parentElement.dataset.id];
-      const v = +m.dataset.v;
-      k.mark = k.mark === v ? 0 : v;
-      audio.ui();
-      save();
-      redraw();
-      if (!$('hub').hidden) refreshHub();
-    };
-  }
-}
-
-function openRoster() {
-  const st = S.st;
+const pips = (n) => '●'.repeat(n) + '○'.repeat(3 - n);
+function bookRows(id) {
+  const b = store.data.meta.book[id];
   const box = h('div');
-  const draw = () => {
-    box.innerHTML = '<p style="color:var(--bone-dim);font-size:13.5px">창의 자리 순서대로. 맨 끝과 맨 처음은 서로 곁자리다.</p>' + st.seats.map((id) => knightBlock(st, id, true)).join('');
-    wireMarks(box, draw);
-  };
-  draw();
-  openSheet('명부', box);
+  if (!b || !b.g) {
+    box.appendChild(h('p', 'bookrow', '<i>아직 같은 원탁에 앉아 본 적이 없다.</i>'));
+    return box;
+  }
+  const f = (a) => (a[1] ? `${a[0]}/${a[1]}` : '—');
+  const r = (a) => (a[0] + a[1] + a[2] ? `아니다 ${a[0]} · 되받음 ${a[1]} · 넘김 ${a[2]}` : '—');
+  box.appendChild(h('p', 'bookrow', `같이 앉은 판 ${b.g} · 그중 혈족 <em>${b.v}</em>`));
+  box.appendChild(h('p', 'bookrow', `돌이 늦은 적 <i>사람일 때</i> ${f(b.hl)} · <em>혈족일 때</em> ${f(b.vl)}`));
+  box.appendChild(h('p', 'bookrow', `패가 늦은 적 <i>사람일 때</i> ${f(b.hc)} · <em>혈족일 때</em> ${f(b.vc)}`));
+  box.appendChild(h('p', 'bookrow', `몰렸을 때 <i>사람일 때</i> ${r(b.hr)}`));
+  box.appendChild(h('p', 'bookrow', `몰렸을 때 <em>혈족일 때</em> ${r(b.vr)}`));
+  return box;
 }
-
-function openKnight(id) {
-  const st = S.st;
+function whoNode(id, withMarks) {
+  const k = KNIGHT[id];
   const box = h('div');
-  const draw = () => {
-    box.innerHTML = knightBlock(st, id, true);
-    wireMarks(box, draw);
-  };
-  draw();
-  openSheet(KNIGHT[id].name, box);
-}
-
-function openRules(onClose) {
-  const box = h('div');
-  box.innerHTML =
-    '<h3>밤의 규칙</h3>' + RULES_TEXT.map(([a, b]) => `<div class="rule"><b>${a}</b><span>${b}</span></div>`).join('') +
-    '<h3>성문 앞의 규칙</h3>' + BATTLE_RULES.map(([a, b]) => `<div class="rule"><b>${a}</b><span>${b}</span></div>`).join('') +
-    '<p style="margin-top:12px;color:var(--bone-dim);font-size:13.5px">건반: 왼쪽·가운데·오른쪽 기사 = A S D 또는 J K L 또는 ← ↓ →</p>';
-  openSheet('규칙', box, onClose);
-}
-
-function openTribunal(id) {
-  const st = S.st;
-  const kd = KNIGHT[id];
-  const { d, sure } = knowledge();
-  const box = h('div', 'tribunal');
-  let know = '';
-  if (sure[id] === 'vamp') know = '<p class="know bad">종지기: 틀림없어요. 이분은 혈족이에요.</p>';
-  else if (sure[id] === 'human') know = '<p class="know bad">종지기: 이분은 사람이에요. 확실해요. 그래도 세우시겠어요?</p>';
-  else if (st.assist) know = `<p class="know">종지기: 아직 몰라요. 가능한 ${d.worlds}가지 경우 중 ${Math.round(d.k[id].p * d.worlds)}가지에서 이분이 혈족이에요.</p>`;
-  else know = '<p class="know">확실한 것은 없다. 판단은 단장의 몫이다.</p>';
-  const mine = st.evidence.filter((e) => (e.t === 'bell' && e.squad.includes(id)) || (e.t === 'feed' && (e.victim === id || (e.where === 'home' && L.seatNeighbors(st, e.victim).includes(id) && e.stayers.includes(id)))) || (e.t === 'report' && (e.keeper === id || e.neighbors.includes(id))));
-  box.innerHTML = `<div class="verdict-frame"><div class="art" style="background-image:url(${img(id, 'full')})"></div></div>
-    <h3>${kd.name}</h3><p class="sub">${kd.title} · ${kd.order}</p>
-    <p class="quote">${kd.plea}</p>${know}
-    <div class="evlist">${mine.length ? '<h3 style="font-size:15px;color:var(--gold);border-bottom:1px solid #3a3444;padding-bottom:4px;margin-top:8px">이 기사가 얽힌 기록</h3>' + mine.map((e) => `<div style="font-size:12px;color:var(--bone-dim);margin-top:6px">제 ${ROMAN[e.night]} 야</div>` + evidenceLine(st, e)).join('') : ''}</div>
-    <div class="dock" style="width:100%"><button class="btn" id="btnSpare">거둔다</button><button class="btn btn-blood" id="btnJudge">심판한다</button></div>`;
-  openSheet('심판대', box);
-  $('btnSpare').onclick = () => {
-    audio.ui();
-    closeSheet();
-  };
-  $('btnJudge').onclick = () => judge(id);
-}
-
-function openMenu(inBattle) {
-  const box = h('div', 'menu-list');
-  const s = store.data.settings;
-  const add = (label, cls, fn) => {
-    const b = h('button', 'btn ' + (cls || ''), label);
-    b.onclick = () => {
-      audio.ui();
-      fn(b);
-    };
-    box.appendChild(b);
-  };
-  if (inBattle) add('계속 싸운다', 'btn-primary', () => closeSheet());
-  add('소리 ' + (s.sound ? '끄기' : '켜기'), '', (b) => {
-    s.sound = !s.sound;
-    store.save();
-    audio.setMuted(!s.sound);
-    b.textContent = '소리 ' + (s.sound ? '끄기' : '켜기');
-  });
-  if (!inBattle && S.st) {
-    add('종지기의 귀 ' + (S.st.assist ? '끄기' : '켜기'), '', (b) => {
-      S.st.assist = !S.st.assist;
-      s.assist = S.st.assist;
-      store.save();
-      b.textContent = '종지기의 귀 ' + (S.st.assist ? '끄기' : '켜기');
-      refreshHub();
+  const row = h('div', 'who2');
+  const face = h('div', 'face');
+  face.style.backgroundImage = `url(${img(id, 'face')})`;
+  const main = h('div');
+  main.appendChild(h('h4', null, `${k.name}<small>${k.order} · ${k.title}</small>`));
+  main.appendChild(h('p', null, k.bio));
+  main.appendChild(h('div', 'traits', traits(id).map(([n, v, tip]) => `<span title="${tip}">${n}<b>${pips(v)}</b></span>`).join('')));
+  row.append(face, main);
+  box.appendChild(row);
+  if (withMarks && S.run) {
+    const marks = h('div', 'marks');
+    const cur = S.run.marks[id] || 0;
+    ['표시 없음', '? 모르겠다', '○ 믿는다', '✕ 의심한다'].forEach((label, i) => {
+      const b = h('button', null, label);
+      b.setAttribute('aria-pressed', String(cur === i));
+      b.onclick = () => {
+        S.run.marks[id] = i;
+        store.save();
+        render();
+        for (const x of marks.children) x.setAttribute('aria-pressed', String(x === b));
+      };
+      marks.appendChild(b);
     });
+    box.appendChild(marks);
   }
-  add('규칙', '', () => openRules(inBattle ? () => S.view && S.view.pause(false) : null));
-  if (!inBattle) {
-    add('표지로 돌아간다 (이 밤은 저장된다)', 'btn-quiet', () => {
+  box.appendChild(bookRows(id));
+  return box;
+}
+function bookNode() {
+  const box = h('div');
+  const m = store.data.meta;
+  box.appendChild(h('p', 'legend', `앉은 판 ${m.games} · 이긴 판 ${m.won} · 혈족으로 앉은 판 ${m.asVamp}<br>눈금: 눈(기록을 읽는 눈) · 배짱 · 입(말수) · 귀(남의 말에 흔들림) · 낯(표정을 지킴). 버릇은 판이 끝날 때마다 쌓인다.`));
+  for (const k of KNIGHTS) box.appendChild(whoNode(k.id, false));
+  return box;
+}
+function rulesNode() {
+  const box = h('div');
+  for (const [a, b] of RULES_TEXT) box.appendChild(h('p', 'rule', `<b>${a}</b>${b}`));
+  return box;
+}
+const PLAN = { self: '자기를 끼워 넣었다', partner: '자기는 빠지고 동족을 넣었다', both: '둘이 함께 들어갔다', clean: '일부러 깨끗한 조를 짰다' };
+function reviewNode(G) {
+  const st = G.st;
+  const box = h('div', 'review');
+  box.appendChild(h('p', 'legend', `혈족: ${st.seats.filter((id) => st.vamp[id]).map(nameOf).join(', ')}.<br>아래는 이 판에서 실제로 있었던 일과, 기사들이 밤마다 누구를 가장 의심했는지다. 기사들은 서로의 패를 모른 채 장부와 말만으로 따졌다.`));
+  for (const t of st.truth) {
+    const m = st.log.find((e) => e.t === 'mission' && e.night === t.night);
+    const plan = G.plans.find((p) => p.night === t.night && p.attempt === m.attempt);
+    box.appendChild(h('h3', null, `${ORD[t.night]} 밤 — ${m.ok ? '지켰다' : `종 ${m.blood}번`}`));
+    const bit = Object.keys(t.plays).filter((id) => t.plays[id] === 'blood');
+    const held = m.team.filter((id) => st.vamp[id] && t.plays[id] !== 'blood');
+    const lines = [`조: ${m.team.map(nameOf).join(', ')} (종줄 ${nameOf(m.leader)})`];
+    if (bit.length) lines.push(`<span class="truth">피를 낸 사람: ${bit.map(nameOf).join(', ')}</span>`);
+    if (t.nightCard === 'blood') lines.push('<span class="truth">밤의 패가 피였다.</span>');
+    if (held.length) lines.push(`<span class="truth">${held.map(nameOf).join(', ')}: 혈족인데 지킴을 냈다.</span>`);
+    if (plan && plan.plan && plan.plan !== 'honest') lines.push(`<span class="truth">종줄의 속셈: ${PLAN[plan.plan]}</span>`);
+    const late = G.tells.filter((x) => x.night === t.night);
+    if (late.length) lines.push(`손이 늦은 사람: ${late.map((x) => `${nameOf(x.id)}(${x.kind === 'vote' ? '돌' : '패'}, ${st.vamp[x.id] ? '혈족' : '사람'})`).join(', ')}`);
+    box.appendChild(h('p', 'bookrow', lines.join('<br>')));
+    const seen = G.T.list()
+      .filter((mm) => !mm.vamp)
+      .map((mm) => {
+        const d = mm.diary.find((x) => x.night === t.night);
+        return d && d.top[0] ? `${nameOf(mm.id)} → ${nameOf(d.top[0].id)} ${Math.round(d.top[0].h * 100)}%` : null;
+      })
+      .filter(Boolean);
+    if (seen.length) box.appendChild(h('p', 'mind', '이 밤이 끝났을 때 가장 의심한 사람: ' + seen.join(' · ')));
+  }
+  box.appendChild(h('h3', null, '장부'));
+  box.appendChild(ledgerNode(G, true));
+  return box;
+}
+
+function menuNode() {
+  const box = h('div', 'menu-list');
+  box.appendChild(btn('규칙', '', () => openSheet('규칙', rulesNode())));
+  box.appendChild(btn('수첩', '', () => openSheet('수첩', bookNode())));
+  const snd = btn(store.data.settings.sound ? '소리 켜짐' : '소리 꺼짐', '', () => {
+    toggleSound();
+    snd.firstChild.textContent = store.data.settings.sound ? '소리 켜짐' : '소리 꺼짐';
+  });
+  box.appendChild(snd);
+  box.appendChild(
+    btn('판을 접고 표지로', 'btn-quiet', () => {
       closeSheet();
       toTitle();
-    });
-  }
-  if (!inBattle && S.st) box.appendChild(h('p', null, '<span style="font-size:13px;color:var(--bone-dim)">종지기의 귀: 켜면 증거만으로 확실해진 정체를 루치아가 창에 표시해 준다. 꺼 두면 장부를 읽고 직접 추리한다.</span>'));
-  openSheet(inBattle ? '멈춤' : '차림', box, inBattle ? () => S.view && S.view.pause(false) : null);
+    }),
+  );
+  return box;
 }
 
-// ───────────────────────── 시작
-function boot(hot) {
-  fx.init($('fx'));
-  if (hot && hot.run && !store.data.run) store.data.run = hot.run;
-  audio.setMuted(!store.data.settings.sound);
-  initTitle();
-  $('btnLedger').onclick = () => {
-    audio.ui();
-    openLedger();
-  };
-  $('btnRoster').onclick = () => {
-    audio.ui();
-    openRoster();
-  };
-  $('btnMenu').onclick = () => {
-    audio.ui();
-    openMenu(false);
-  };
-  $('btnPause').onclick = () => {
-    if (!S.view) return;
-    S.view.pause(true);
-    openMenu(true);
-  };
-  $('sheetClose').onclick = () => {
-    audio.ui();
-    closeSheet();
-  };
-  $('sheetBack').addEventListener('click', (e) => {
-    if (e.target === $('sheetBack')) closeSheet();
+// ───────────────────────── 판을 연다
+function deal(run) {
+  const rand = mulberry32(run.seed);
+  const six = shuffle(rand, KNIGHTS.map((k) => k.id)).slice(0, 6);
+  const seats = shuffle(rand, [YOU, ...six]);
+  let vamps = shuffle(rand, seats).slice(0, 2);
+  const want = run.force || (run.first ? 'human' : null);
+  for (let i = 0; want && i < 200 && (want === 'vamp') !== vamps.includes(YOU); i++) vamps = shuffle(rand, seats).slice(0, 2);
+  return { seats, vamps };
+}
+
+async function startGame(opts = {}) {
+  const gen = ++S.gen;
+  const resume = !!opts.resume && !!store.data.run;
+  const run = resume
+    ? store.data.run
+    : { seed: opts.seed != null ? opts.seed : (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0, first: store.data.meta.games === 0, force: opts.you || null, inputs: [], marks: {} };
+  store.data.run = run;
+  S.run = run;
+  S.queue = resume ? run.inputs.slice() : [];
+  run.inputs = [];
+  store.save();
+  const { seats, vamps } = deal(run);
+  const st = newTable({ seed: (run.seed ^ 0xabc) >>> 0, seats, vamps });
+  const T = createTableMinds(st, PERSONAS, (run.seed ^ 0x777) >>> 0);
+  const G = newGame({ st, T, seed: run.seed });
+  S.G = G;
+  S.used = new Set();
+  S.lrand = mulberry32((run.seed ^ 0x1234) >>> 0);
+  S.view = { leader: null, team: [], votes: null, late: new Set() };
+  S.onTap = null;
+  S.pickTap = null;
+  S.hinted = new Set();
+  closeSheet();
+
+  if (!resume && !S.auto) {
+    show('scene');
+    if (!store.data.meta.seenIntro) {
+      await scenes.intro();
+      if (gen !== S.gen) return;
+      store.data.meta.seenIntro = true;
+      store.save();
+    }
+    await scenes.role(st.vamp[YOU], st.seats.find((x) => x !== YOU && st.vamp[x]));
+    if (gen !== S.gen) return;
+  }
+  show('hub');
+  $('tray').hidden = true;
+  setDock();
+  note('');
+  setSay(SQUIRE.id, '');
+  S.rose = createRose($('hubRose'), {
+    seats,
+    bottom: YOU,
+    onTap: (id) => {
+      if (S.pickTap) return S.pickTap(id);
+      if (id !== YOU) openSheet(KNIGHT[id].name, whoNode(id, true));
+    },
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && S.view && !S.view.paused && $('sheetBack').hidden) {
-      S.view.pause(true);
-      openMenu(true);
+  render();
+  updateTop();
+  audio.ambient('hall');
+  try {
+    await playGame(G, makeIo());
+  } catch (e) {
+    if (e !== ABORT) throw e;
+  }
+}
+
+function toTitle() {
+  S.gen++;
+  S.onTap = null;
+  S.pickTap = null;
+  audio.ambient('off');
+  show('title');
+  $('btnContinue').hidden = !store.data.run;
+  const m = store.data.meta;
+  $('titleNote').textContent = m.games ? `앉은 판 ${m.games} · 이긴 판 ${m.won}` : '다섯 밤. 지목하고, 돌을 던지고, 패를 엎는다.';
+}
+function toggleSound() {
+  const s = store.data.settings;
+  s.sound = !s.sound;
+  audio.setMuted(!s.sound);
+  store.save();
+  const b = $('btnSound');
+  b.textContent = s.sound ? '소리 켜짐' : '소리 꺼짐';
+  b.setAttribute('aria-pressed', String(s.sound));
+}
+
+function init() {
+  fx.init($('fx'));
+  createRose($('titleRose'), { seats: KNIGHTS.map((k) => k.id), plain: true });
+  audio.setMuted(!store.data.settings.sound);
+  $('btnSound').textContent = store.data.settings.sound ? '소리 켜짐' : '소리 꺼짐';
+  $('btnSound').setAttribute('aria-pressed', String(store.data.settings.sound));
+  $('btnStart').onclick = () => {
+    audio.unlock();
+    audio.ui();
+    startGame();
+  };
+  $('btnContinue').onclick = () => {
+    audio.unlock();
+    audio.ui();
+    startGame({ resume: true });
+  };
+  $('btnRules').onclick = () => openSheet('규칙', rulesNode());
+  $('btnBook').onclick = () => openSheet('수첩', bookNode());
+  $('btnSound').onclick = () => {
+    audio.unlock();
+    toggleSound();
+  };
+  $('btnLedger').onclick = () => S.G && openSheet('장부', ledgerNode(S.G, false));
+  $('btnMenu').onclick = () => openSheet('차림', menuNode());
+  $('sheetClose').onclick = closeSheet;
+  $('sheetBack').onclick = (e) => {
+    if (e.target === $('sheetBack')) closeSheet();
+  };
+  $('panel').addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    audio.unlock();
+    if (S.onTap) S.onTap();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('sheetBack').hidden) return closeSheet();
+    if ((e.key === ' ' || e.key === 'Enter') && S.onTap && $('sheetBack').hidden && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      S.onTap();
     }
   });
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
-  show('title');
-
-  // 시험과 밸런스 확인용 손잡이
-  window.__knell = {
-    S,
-    store,
-    L,
-    // 봇이 대신 싸운다. skill 예: { parry: .95, jitter: 40, perfect: .7, restraint: 1 }
-    // 시험용: 원하는 상대와 바로 싸운다. { boss:'vivienne' } 또는 { beast:'twinhead' }
-    fight({ boss, beast, squad, feeds = 4 } = {}) {
-      const st = S.st;
-      const who = squad || L.aliveIds(st).filter((id) => id !== boss).slice(0, 3);
-      const foe = boss ? bossBeast(KNIGHT[boss], feeds, 0) : BEASTS.find((x) => x.id === beast) || BEASTS[0];
-      return runBattle({ beast: foe, squad: who, ease: 0, label: boss ? '월식' : '시험', eclipse: !!boss });
-    },
-    // speed: 한 프레임에 전투 시간을 몇 배로 돌릴지(시험용).
-    autoBattle(skill = { parry: 0.95, jitter: 40, perfect: 0.7, restraint: 1 }, speed = 1) {
-      const b = S.battle;
-      if (!b || b.__auto) return false;
-      b.__auto = true;
-      const bot = createBot(b, skill, 11);
-      const orig = b.update;
-      b.update = (dt) => {
-        for (let i = 0; i < speed; i++) {
-          bot();
-          orig(dt);
-        }
-      };
-      return true;
-    },
-  };
+  toTitle();
 }
 
-const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => ({ run: store.data.run }));
-if (hot && hot.ready) hot.ready((d) => boot(d || {}));
-else boot((hot && hot.data) || {});
+// 검사용 손잡이
+window.__knell = {
+  S,
+  store,
+  start: (opts) => startGame(opts),
+  auto(fn) {
+    S.auto = fn;
+  },
+  instant(v) {
+    S.instant = v;
+    scenes.setInstant(v);
+  },
+  sheets: {
+    ledger: () => openSheet('장부', ledgerNode(S.G, false)),
+    review: () => openSheet('복기', reviewNode(S.last ? S.last.G : S.G)),
+    book: () => openSheet('수첩', bookNode()),
+    who: (id) => openSheet(KNIGHT[id].name, whoNode(id, true)),
+    close: closeSheet,
+  },
+};
+
+init();

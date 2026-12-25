@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>KNELL 종이 우는 밤</title>
-<meta name="claude:search" content="KNELL(넬)은 고딕풍 기사단을 지휘하는 한국어 인디 게임이다. 열한 명의 기사 가운데 숨은 흡혈귀 혈족 둘을, 출정에서 돌아올 때 울리는 종소리와 밤사이 사건으로 추리해 심판한다. 전투는 한 명이 받고 다른 한 명이 베는 타이밍 액션이며 두 엄지로 조작한다. 스테인드글라스 장미창이 화면이 되는 어두운 금빛 화풍의 추리 로그라이크, 인랑(마피아) 게임과 리듬 액션의 결합이다.">
+<meta name="claude:search" content="KNELL(넬)은 고딕풍 기사단의 원탁에서 벌어지는 한국어 1인용 정체 숨김 보드게임이다. 단장인 플레이어와 기사 여섯이 앉고, 그중 둘은 흡혈귀 혈족이다. 밤마다 종줄을 쥔 사람이 야경조를 지목하고, 모두가 흰 돌과 검은 돌로 표결하고, 조원이 엎어 낸 패에 피가 섞이면 종이 운다. 실시간 조작은 없고 지목, 표결, 말(몰아세운다·캐묻는다·감싼다)로만 겨룬다. 기사들은 각자 성격대로 추리하고 거짓말하며 버릇을 흘린다. 판이 끝나면 복기에서 모두의 속을 볼 수 있다. 스테인드글라스 장미창이 화면인 어두운 금빛 화풍.">
 <meta name="theme-color" content="#08070b">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@400;600;800&family=Song+Myung&family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/knell.css">
+<link rel="stylesheet" href="css/table.css">
 </head>
 <body>
 <div id="app">
@@ -18,52 +19,53 @@
   <section id="title" class="screen">
     <div class="title-rose" id="titleRose" aria-hidden="true"></div>
     <div class="title-copy">
-      <p class="eyebrow">열한 기사 · 그중 둘은 사람이 아니다</p>
+      <p class="eyebrow">일곱이 앉았다 · 그중 둘은 사람이 아니다</p>
       <h1 class="logo">KNELL</h1>
       <p class="logo-sub">종이 우는 밤</p>
     </div>
     <div class="title-actions">
-      <button class="btn btn-primary" id="btnStart">밤을 시작한다</button>
+      <button class="btn btn-primary" id="btnStart">원탁에 앉는다</button>
       <button class="btn" id="btnContinue" hidden>이어서 한다</button>
       <div class="title-row">
         <button class="btn btn-quiet" id="btnRules">규칙</button>
-        <button class="btn btn-quiet" id="btnAssist" aria-pressed="false">종지기의 귀 꺼짐</button>
+        <button class="btn btn-quiet" id="btnBook">수첩</button>
         <button class="btn btn-quiet" id="btnSound" aria-pressed="true">소리 켜짐</button>
       </div>
-      <p class="title-note">한 명이 받고, 한 명이 벤다. 등을 맡긴 그 기사는 사람인가.</p>
+      <p class="title-note" id="titleNote">다섯 밤. 지목하고, 돌을 던지고, 패를 엎는다.</p>
     </div>
   </section>
 
-  <!-- 장미창: 저녁기도(출정)와 새벽기도(심판) -->
+  <!-- 원탁 -->
   <section id="hub" class="screen" hidden>
     <header class="topbar">
-      <div class="nights" id="nights" aria-label="밤의 진행"></div>
-      <div class="gate" id="gate" title="성문의 봉인"></div>
+      <div class="nights" id="nights" aria-label="다섯 밤"></div>
+      <div class="gate" id="rejects" title="네 번 엎어지면 다음 조는 표 없이 나간다"></div>
+      <div class="role-tag" id="roleTag"></div>
       <div class="topbar-btns">
         <button class="icon-btn" id="btnLedger" aria-label="장부">장부</button>
-        <button class="icon-btn" id="btnRoster" aria-label="명부">명부</button>
         <button class="icon-btn" id="btnMenu" aria-label="차림">≡</button>
       </div>
     </header>
     <div class="rose-wrap"><div id="hubRose" class="rose-box"></div></div>
-    <div class="panel" id="panel"></div>
+    <div class="panel" id="panel">
+      <div class="tray" id="tray" hidden></div>
+      <div class="say" id="say">
+        <div class="say-face" id="sayFace"></div>
+        <div class="say-main"><b class="say-name" id="sayName"></b><p class="say-text" id="sayText"></p></div>
+        <span class="say-next" id="sayNext" hidden>▸</span>
+      </div>
+      <p class="note" id="note"></p>
+      <div class="dock2" id="dock"></div>
+    </div>
   </section>
 
-  <!-- 끝기도: 성문 앞 전투 -->
-  <section id="battle" class="screen" hidden>
-    <canvas id="arena"></canvas>
-    <div class="battle-banner" id="battleBanner" hidden></div>
-    <button class="icon-btn battle-pause" id="btnPause" aria-label="멈춤">Ⅱ</button>
-    <div class="battle-result" id="battleResult" hidden></div>
-  </section>
-
-  <!-- 장면: 서막, 종, 밤사이, 심판, 월식, 결말 -->
+  <!-- 장면: 서막, 패 받기, 지목, 결말 -->
   <section id="scene" class="screen" hidden>
     <div class="scene-body" id="sceneBody"></div>
     <div class="scene-foot" id="sceneFoot"></div>
   </section>
 
-  <!-- 아래에서 올라오는 종이: 장부, 명부, 규칙, 심판대 -->
+  <!-- 아래에서 올라오는 종이: 장부, 수첩, 규칙, 복기 -->
   <div class="sheet-back" id="sheetBack" hidden>
     <div class="sheet" id="sheet" role="dialog" aria-modal="true">
       <header class="sheet-head"><h2 id="sheetTitle"></h2><button class="icon-btn" id="sheetClose" aria-label="닫기">닫기</button></header>
