@@ -6,6 +6,7 @@
   'use strict';
   const NH = (root.NH = root.NH || {});
   const N = 12;
+  const AGE_MAX = 3; // 손아귀가 닫힌 뒤 세 번째 바퀴에 아이들은 재가 된다
   const mod = (a) => ((a % N) + N) % N;
   const dist = (a, b) => { const d = mod(a - b); return Math.min(d, N - d); };
   // a에서 b로 가는 짧은 쪽. 양수면 시계 방향. 정반대(6)는 시계 방향으로 친다.
@@ -30,19 +31,23 @@
   const defOf = (u) => (u.side === 'hero' ? NH.C.heroes[u.kind] : NH.C.enemies[u.kind]);
 
   /* ---------- 전투 만들기 ---------- */
-  function createBattle(enc, party, relics, seed) {
+  function createBattle(enc, party, relics, seed, opt) {
+    opt = opt || {};
     const s = {
       enc: enc.id, name: enc.name, boss: !!enc.boss,
       rng: (seed | 0) || 1,
       hand: 0, tick: 0, prog: 0, lapProg: 0, rot: 1,
       hour: mod(enc.hourStart), hourSpent: false, graspAt: null, graspClosed: false,
       units: [], marks: [], snag: null,
+      age: 0, acted: [], quest: null,
+      events: (enc.quirks || []).map((q) => Object.assign({}, q)), // 미리 정해진 시계의 변덕
       relics: (relics || []).slice(),
       phase: 'run', active: null, result: null,
       log: [], nextId: 1,
       stats: { dealt: 0, taken: 0, kills: 0, hourActs: 0, chain: 0, bestChain: 0 },
     };
-    let graspIn = enc.graspIn + (has(s, 'longnight') ? 1 : 0);
+    let graspIn = Math.max(1, enc.graspIn + (has(s, 'longnight') ? 1 : 0) + (opt.graspDelta || 0));
+    if (opt.quest) s.quest = { k: opt.quest.k, n: opt.quest.n || 0, state: 'open' };
     s.graspAt = mod(enc.hourStart + graspIn);
     s.graspIn = graspIn;
     party.forEach((p, i) => {
@@ -124,10 +129,26 @@
     return false;
   }
 
-  function swap(s, a, b) {
+  function swap(s, a, b, how) {
     const pa = a.pos, pb = b.pos;
     a.pos = pb; b.pos = pa;
-    log(s, { t: 'swap', a: a.id, b: b.id, pa, pb });
+    log(s, { t: 'swap', a: a.id, b: b.id, pa, pb, how: how || 'skill' });
+  }
+
+  // 문자판이 한 칸 밀린다: 선 것들이 모두 한 칸씩 실려 간다. 하늘의 칼과 노려 둔 칸은 그대로다.
+  function slip(s, dir) {
+    s.units.forEach((u) => { if (u.alive) u.pos = mod(u.pos + dir); });
+    log(s, { t: 'slip', dir });
+  }
+
+  // 부탁(퀘스트)의 성패
+  function questCheck(s, ev) {
+    const q = s.quest; if (!q || q.state !== 'open') return;
+    let to = null;
+    if (ev === 'lost') to = 'failed';
+    else if (q.k === 'fast') { if (ev === 'rot' && s.rot > q.n) to = 'failed'; else if (ev === 'won') to = 'done'; }
+    else if (q.k === 'hourkill') { if (ev === 'hourkill') to = 'done'; else if (ev === 'won') to = 'failed'; }
+    if (to) { q.state = to; log(s, { t: 'quest', state: to }); }
   }
 
   function stun(s, u, n) {
@@ -155,13 +176,21 @@
     s.rot++;
     s.hour = mod(s.hour + 1); s.hourSpent = false;
     log(s, { t: 'rot', rot: s.rot, hour: s.hour });
+    questCheck(s, 'rot');
+    s.events.forEach((e) => { if (e.rot === s.rot && e.k === 'slip') slip(s, e.dir || 1); });
     s.units.forEach((u) => {
       if (u.alive && u.side === 'hero' && u.cd > 0) { u.cd--; log(s, { t: 'cd', id: u.id, cd: u.cd }); }
     });
     if (!s.graspClosed && s.hour === s.graspAt) { s.graspClosed = true; log(s, { t: 'grasp' }); }
     if (s.graspClosed) {
-      heroes(s).forEach((u) => damage(s, u, 1, null, 'grasp'));
-      if (has(s, 'crackedbell')) enemies(s).forEach((u) => damage(s, u, 1, null, 'grasp'));
+      // 쥐어짜인 시간은 아이들에게서 샌다: 한 바퀴에 한 번 늙고, 세 번째엔 재가 된다.
+      s.age++;
+      log(s, { t: 'age', age: s.age });
+      if (s.age >= AGE_MAX) heroes(s).forEach((u) => kill(s, u, null));
+      else {
+        heroes(s).forEach((u) => damage(s, u, 1, null, 'grasp'));
+        if (has(s, 'crackedbell')) enemies(s).forEach((u) => damage(s, u, 1, null, 'grasp'));
+      }
     }
     if (s.boss && NH.C.bossRotation && s.phase === 'run') NH.C.bossRotation(s);
   }
@@ -172,17 +201,19 @@
     s.marks = s.marks.filter((m) => m.slot !== s.hand);
     due.forEach((m) => {
       const by = unit(s, m.by) || null;
+      const k0 = s.stats.kills;
       log(s, { t: 'markFall', slot: m.slot, kind: m.kind });
       const c = unitAt(s, m.slot);
       if (c) damage(s, c, m.dmg, by, 'fall');
       if (m.splash) [m.slot - 1, m.slot + 1].forEach((sl) => { const o = unitAt(s, sl); if (o) damage(s, o, m.splash, by, 'fall'); });
+      if (m.hour && s.stats.kills > k0) questCheck(s, 'hourkill');
     });
   }
 
   function checkEnd(s) {
     if (s.phase === 'won' || s.phase === 'lost') return true;
-    if (!enemies(s).length) { s.phase = 'won'; s.result = 'won'; s.active = null; log(s, { t: 'end', result: 'won' }); return true; }
-    if (!heroes(s).length) { s.phase = 'lost'; s.result = 'lost'; s.active = null; log(s, { t: 'end', result: 'lost' }); return true; }
+    if (!enemies(s).length) { s.phase = 'won'; s.result = 'won'; s.active = null; questCheck(s, 'won'); log(s, { t: 'end', result: 'won' }); return true; }
+    if (!heroes(s).length) { s.phase = 'lost'; s.result = 'lost'; s.active = null; questCheck(s, 'lost'); log(s, { t: 'end', result: 'lost', aged: s.age >= AGE_MAX }); return true; }
     return false;
   }
 
@@ -244,6 +275,7 @@
 
   function stepTick(s, opt) {
     s.tick++; s.prog++;
+    s.acted = [];
     s.hand = mod(s.hand + 1);
     log(s, { t: 'tick', h: s.hand });
     if (s.hand === 0 && s.prog >= s.lapProg + N) { s.lapProg = s.prog; newRotation(s); if (checkEnd(s)) return; }
@@ -255,6 +287,8 @@
   // 아이의 입력이 필요해지거나 전투가 끝날 때까지 바늘을 돌린다.
   function advance(s, opt) {
     let guard = 0, ticks = 0;
+    // 앞날을 볼 때는 차례를 받은 아이가 가만히 있는다고 친다
+    if (opt && opt.auto) while (s.phase === 'await' && guard++ < 50) act(s, { type: 'wait' });
     while (s.phase === 'run' && guard++ < 2000) {
       if (opt && opt.maxTicks != null && ticks >= opt.maxTicks) break;
       stepTick(s, opt); ticks++;
@@ -274,12 +308,13 @@
     const u = unit(s, s.active);
     if (!u || s.phase !== 'await') return null;
     const d = defOf(u);
-    const steps = [mod(u.pos + 1), mod(u.pos - 1)].filter((sl) => !unitAt(s, sl));
+    // 걸을 수 있는 칸: 빈칸, 그리고 아군이 선 칸(자리를 바꾼다). 적이 선 칸으로는 못 걷는다.
+    const steps = [mod(u.pos + 1), mod(u.pos - 1)].filter((sl) => { const o = unitAt(s, sl); return !o || o.side === 'hero'; });
     return {
       id: u.id, hour: isHour(s),
       strike: { name: d.strike.name, targets: d.strike.targets(s, u) },
       skill: { name: d.skill.name, cd: u.cd, ready: u.cd <= 0, targets: u.cd <= 0 ? d.skill.targets(s, u) : [] },
-      step: { targets: steps },
+      step: { targets: steps, swaps: steps.filter((sl) => unitAt(s, sl)) },
     };
   }
 
@@ -299,6 +334,7 @@
     const d = defOf(u);
     const L = legal(s);
     const cNow = ctxFor(s, u, a.type === 'strike');
+    const hand0 = s.hand;
     if (a.type === 'strike' || a.type === 'skill') {
       const part = L[a.type];
       if (a.type === 'skill' && !part.ready) return false;
@@ -310,7 +346,7 @@
       const killsBefore = s.stats.kills;
       ab.run(s, u, a.slot, c);
       if (a.type === 'skill') u.cd = Math.max(1, ab.cd - (u.cdr || 0));
-      if (c.hour) { s.stats.hourActs++; if (u.alive) u.cd = 0; }
+      if (c.hour) { s.stats.hourActs++; if (u.alive) u.cd = 0; if (s.stats.kills > killsBefore) questCheck(s, 'hourkill'); }
       if (a.type === 'skill' || c.hour) log(s, { t: 'cd', id: u.id, cd: u.cd });
       u.momentum = false;
       if (s.stats.kills > killsBefore) { s.stats.chain += s.stats.kills - killsBefore; s.stats.bestChain = Math.max(s.stats.bestChain, s.stats.chain); }
@@ -318,12 +354,15 @@
     } else if (a.type === 'step') {
       if (L.step.targets.indexOf(a.slot) < 0) return false;
       const cw = delta(u.pos, a.slot) > 0;
-      spendHour(s);
-      log(s, { t: 'act', id: u.id, kind: 'step', name: '걸음', slot: a.slot, from: u.pos, area: [a.slot], cw });
-      move(s, u, a.slot, 'step');
+      const o = unitAt(s, a.slot);
+      // 아군과 자리를 바꾸면 정각은 바늘 칸에 들어온 아이의 몫으로 남는다
+      if (!(o && s.acted.indexOf(o.id) < 0)) spendHour(s);
+      log(s, { t: 'act', id: u.id, kind: 'step', name: o ? '자리 바꿈' : '걸음', slot: a.slot, from: u.pos, area: [a.slot], cw, swap: o ? o.id : 0 });
+      if (o) swap(s, u, o, 'walk'); else move(s, u, a.slot, 'step');
       u.momentum = cw && has(s, 'sidehand');
-      if (!cw && u.backstep) { // 거꾸로 신: 전투마다 한 번, 거슬러 걸어도 바늘이 다시 닿는다
+      if (!o && !cw && u.backstep) { // 거꾸로 신: 전투마다 한 번, 거슬러 걸어도 바늘이 다시 닿는다
         u.backstep = false;
+        s.acted.push(u.id);
         s.phase = 'run'; s.active = null;
         rewind(s, 2, 'backshoes');
         return true;
@@ -334,7 +373,15 @@
       u.momentum = false;
       s.stats.chain = 0;
     }
+    s.acted.push(u.id);
     s.phase = 'run'; s.active = null;
+    if (checkEnd(s)) return true;
+    // 선 자리가 곧 차례다: 자리를 바꿔 바늘 칸에 들어온 아이는 그 자리에서 바로 움직인다. 한 똑딱에 한 아이가 한 번씩만.
+    const o = unitAt(s, s.hand);
+    if (s.hand === hand0 && o && o.id !== u.id && o.side === 'hero' && s.acted.indexOf(o.id) < 0) {
+      if (o.stun > 0) { o.stun--; s.acted.push(o.id); log(s, { t: 'skip', id: o.id, slot: o.pos }); }
+      else { s.phase = 'await'; s.active = o.id; log(s, { t: 'turn', id: o.id, hour: isHour(s), baton: true }); return true; }
+    }
     afterTouch(s);
     return true;
   }
@@ -346,7 +393,6 @@
     f.log = [];
     f.sim = true;
     if (a) { if (!act(f, a)) return null; }
-    else if (f.phase === 'await') act(f, { type: 'wait' });
     const cut = f.log.length;
     advance(f, { auto: true, maxTicks: N });
     return { state: f, now: f.log.slice(0, cut), later: f.log.slice(cut) };
@@ -370,9 +416,9 @@
   }
 
   NH.E = {
-    N, mod, dist, delta, rand, pick, clone, log,
+    N, AGE_MAX, mod, dist, delta, rand, pick, clone, log,
     unit, unitAt, heroes, enemies, has, defOf,
-    createBattle, spawn, plan, move, damage, kill, shove, swap, stun, addMark, rewind,
+    createBattle, spawn, plan, move, damage, kill, shove, swap, slip, stun, addMark, rewind,
     isHour, advance, legal, areaOf, act, forecast, threats, intentSlots, checkEnd,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = NH;

@@ -36,7 +36,9 @@
         const probe = E.clone(c); probe.log = [];
         E.advance(probe, { maxTicks: 3 });
         let v;
-        if (probe.phase === 'await' && probe.active === me && (depth || 0) < 2) v = best(probe, (depth || 0) + 1).v - 0.05;
+        // 자리를 바꿔 차례를 넘겼으면, 넘겨받은 아이가 가장 잘 두는 수까지 본다
+        if (c.phase === 'await' && c.active !== me && (depth || 0) < 2) v = best(c, (depth || 0) + 1).v - 0.05;
+        else if (probe.phase === 'await' && probe.active === me && (depth || 0) < 2) v = best(probe, (depth || 0) + 1).v - 0.05;
         else { const f = E.clone(c); f.log = []; E.advance(f, { auto: true, maxTicks: 12 }); v = evalState(s, f); }
         if (a.type === 'wait') v -= 0.2;
         if (v > bv) { bv = v; ba = a; }

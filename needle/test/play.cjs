@@ -24,7 +24,10 @@ const vp = which === 'wide' ? { width: 1280, height: 800 } : { width: 390, heigh
   let n = 0, guard = 0, lastNode = -1; const seen = {};
   while (guard++ < 2000) {
     const st = await page.evaluate(() => ({ screen: NH.app.screen, node: NH.app.run ? NH.app.run.node : -1, idle: NH.B.idle(), phase: NH.B.state() ? NH.B.state().phase : '' }));
-    if (st.screen === 'map') { if (!seen['map' + st.node]) { seen['map' + st.node] = 1; if (st.node === 2) await shot('p-map' + st.node); } await page.click('#b-enter'); await page.waitForTimeout(60); continue; }
+    if (st.screen === 'map') { if (!seen['map' + st.node]) { seen['map' + st.node] = 1; if (st.node === 2) await shot('p-map' + st.node); } await page.click('#b-enter'); await page.waitForTimeout(60);
+      // 가는 길에 누가 서 있으면: 할 수 있는 첫 선택지를 고르고 간다
+      if (await page.isVisible('#road')) { await page.waitForTimeout(1900); await shot('p-road' + st.node); await page.click('#road-cards .card:not([disabled])'); await page.waitForTimeout(200); await shot('p-road' + st.node + 'b'); await page.click('#b-road-go'); }
+      continue; }
     if (st.screen === 'rest') { await shot('p-rest'); await page.click('#rest-cards .card[data-i="0"]'); continue; }
     if (st.screen === 'reward') { if (!seen.rw) { seen.rw = 1; await shot('p-reward'); } await page.click('#cards .card[data-i="' + (guard % 3) + '"]'); continue; }
     if (st.screen === 'end') { await page.waitForTimeout(300); await shot('p-end'); break; }

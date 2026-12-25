@@ -1,0 +1,40 @@
+// 눈으로 보기: 타이틀, 고르기, 자리 바꿈 표시, 넓은 화면.
+const { chromium } = require('playwright');
+const path = require('path');
+const OUT = path.join(__dirname, 'shots');
+const URL = process.env.URL || 'http://localhost:8765/index.html';
+(async () => {
+  const browser = await chromium.launch();
+  const errs = [];
+  const open = async (vp, dsf) => { const page = await browser.newPage({ viewport: vp, deviceScaleFactor: dsf }); page.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); }); await page.goto(URL); await page.waitForTimeout(900); return page; };
+  let page = await open({ width: 390, height: 800 }, 1);
+  await page.screenshot({ path: `${OUT}/look-title.png` });
+  await page.click('#b-new'); if (await page.isVisible('#b-intro')) await page.click('#b-intro');
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/look-select.png` });
+  await page.evaluate(() => NH.app.setPicks(['noeul', 'choseung', 'jaturi']));
+  await page.click('#b-go');
+  await page.evaluate(() => { const enc = { id: 'swing', name: '시험', hourStart: 9, graspIn: 4, heroes: [1, 2, 6], enemies: [{ k: 'pend', pos: 9 }, { k: 'rust', pos: 11 }, { k: 'cog', pos: 4 }] }; NH.app.toBattle(NH.E.createBattle(enc, NH.app.run.party, [], 3, { quest: { k: 'fast', n: 3 } })); });
+  await page.waitForTimeout(2600);
+  const box = await page.evaluate(() => { const r = document.getElementById('dial').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  await page.screenshot({ path: `${OUT}/look-swapmark.png`, clip: { x: 0, y: 0, width: 390, height: box.y + box.height * 0.5 } });
+  // 무르기: 한 수 두고 되돌리면 같은 자리다
+  const snap = () => page.evaluate(() => { const s = NH.B.state(); return JSON.stringify([s.hand, s.rot, s.active, s.units.map((u) => [u.pos, u.hp, u.cd])]); });
+  const before = await snap();
+  await page.evaluate(() => { NH.B.fast = true; NH.B.doAct({ type: 'step', slot: 0 }); });
+  await page.waitForTimeout(200);
+  const canUndo = await page.evaluate(() => !document.getElementById('b-undo').disabled);
+  await page.click('#b-undo'); await page.waitForTimeout(200);
+  const after = await snap();
+  const spent = await page.evaluate(() => { NH.B.doAct({ type: 'wait' }); return document.getElementById('b-undo').disabled; });
+  await page.close();
+  page = await open({ width: 1280, height: 800 }, 1);
+  await page.click('#b-new'); if (await page.isVisible('#b-intro')) await page.click('#b-intro');
+  await page.evaluate(() => NH.app.setPicks(['noeul', 'choseung', 'jaturi']));
+  await page.waitForTimeout(600); await page.screenshot({ path: `${OUT}/look-wide-select.png` });
+  await page.click('#b-go'); await page.click('#b-enter'); await page.waitForTimeout(2800);
+  await page.screenshot({ path: `${OUT}/look-wide-battle.png` });
+  console.log(JSON.stringify({ undo: { canUndo, same: before === after, spent }, errs }));
+  await browser.close();
+  if (errs.length || !canUndo || before !== after || !spent) process.exit(1);
+})();

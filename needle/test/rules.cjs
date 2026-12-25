@@ -88,7 +88,7 @@ ok('추는 그 자리에 선 적도 친다', () => {
 ok('손아귀가 닫히면 바퀴마다 모두 1 피해', () => {
   const s = mk([['noeul', 6]], [['bell', 0]], { hourStart: 2, graspIn: 1 }); E.advance(s);
   E.act(s, { type: 'wait' }); E.advance(s);
-  assert.ok(s.graspClosed); assert.equal(H(s, 'noeul').hp, 6);
+  assert.ok(s.graspClosed); assert.equal(H(s, 'noeul').hp, 6); assert.equal(s.age, 1);
 });
 ok('앞날 미리 보기는 실제와 같다', () => {
   const s = mk([['noeul', 3], ['chalna', 9]], [['cog', 11], ['pend', 0], ['rust', 5]]); E.advance(s);
@@ -111,5 +111,71 @@ ok('정각은 한 바퀴에 한 번만 울린다 (되감아도)', () => {
   assert.equal(s.hand, 5); assert.equal(E.legal(s).hour, false); assert.equal(E.legal(s).skill.ready, true); // 정각에 썼으니 대기는 풀렸지만
   E.act(s, { type: 'skill', slot: 5 }); E.advance(s);
   assert.equal(E.legal(s).skill.ready, false); // 두 번째는 정각이 아니라 대기가 걸린다
+});
+ok('아군 칸으로 걸으면 자리를 바꾸고, 바늘 칸에 들어온 아이가 바로 움직인다', () => {
+  const s = mk([['noeul', 3], ['chalna', 4]], [['pend', 9]]); E.advance(s);
+  assert.deepEqual(E.legal(s).step.swaps, [4]);
+  E.act(s, { type: 'step', slot: 4 });
+  assert.equal(H(s, 'noeul').pos, 4); assert.equal(H(s, 'chalna').pos, 3);
+  assert.equal(s.phase, 'await'); assert.equal(E.unit(s, s.active).kind, 'chalna'); assert.equal(s.hand, 3); // 찰나가 이어받는다
+  E.act(s, { type: 'wait' }); E.advance(s);
+  assert.equal(s.hand, 4); assert.equal(E.unit(s, s.active).kind, 'noeul'); // 노을은 다음 칸에서 한 번 더
+});
+ok('한 똑딱에 한 아이는 한 번만: 바꾼 자리를 되바꿔도 차례가 돌아오지 않는다', () => {
+  const s = mk([['noeul', 3], ['chalna', 4]], [['pend', 9]]); E.advance(s);
+  E.act(s, { type: 'step', slot: 4 }); // 노을 ↔ 찰나
+  E.act(s, { type: 'step', slot: 4 }); // 찰나가 되바꾼다: 노을은 3으로 돌아오지만 이미 움직였다
+  assert.equal(H(s, 'noeul').pos, 3); assert.equal(H(s, 'chalna').pos, 4);
+  E.advance(s);
+  assert.equal(s.hand, 4); assert.equal(E.unit(s, s.active).kind, 'chalna');
+});
+ok('거슬러 자리를 바꾸면 차례를 넘겨준다', () => {
+  const s = mk([['chalna', 3], ['noeul', 4]], [['pend', 9]]); E.advance(s);
+  E.act(s, { type: 'wait' }); E.advance(s); // 찰나가 3에서 한 번 움직였다
+  assert.equal(E.unit(s, s.active).kind, 'noeul');
+  E.act(s, { type: 'step', slot: 3 }); // 노을이 거슬러 찰나와 바꾼다
+  assert.equal(E.unit(s, s.active).kind, 'chalna'); assert.equal(H(s, 'chalna').pos, 4);
+  E.act(s, { type: 'wait' }); E.advance(s);
+  assert.equal(s.rot, 2); // 노을은 바늘 뒤에 남아 이번 바퀴엔 더 움직이지 못한다
+});
+ok('자리를 바꿔 주면 정각은 넘겨받은 아이의 몫이다', () => {
+  const s = mk([['chalna', 3], ['noeul', 4]], [['bell', 5]], { hourStart: 4 }); E.advance(s);
+  E.act(s, { type: 'wait' }); E.advance(s);
+  assert.ok(E.legal(s).hour);
+  E.act(s, { type: 'step', slot: 3 });
+  assert.equal(E.unit(s, s.active).kind, 'chalna'); assert.ok(E.legal(s).hour);
+  E.act(s, { type: 'strike', slot: 5 }); assert.equal(H(s, 'bell').hp, 2); // 찌르기 2가 정각에 4
+});
+ok('달돌이로 바늘 칸에 들어온 아군도 바로 움직인다', () => {
+  const s = mk([['choseung', 3], ['noeul', 5]], [['pend', 9]]); E.advance(s);
+  E.act(s, { type: 'skill', slot: 5 });
+  assert.equal(E.unit(s, s.active).kind, 'noeul'); assert.equal(s.hand, 3);
+});
+ok('앞날 미리 보기는 자리 바꿈 뒤에도 한 바퀴를 끝까지 돈다', () => {
+  const s = mk([['noeul', 3], ['chalna', 4]], [['pend', 9]]); E.advance(s);
+  const f = E.forecast(s, { type: 'step', slot: 4 });
+  assert.equal(f.later.filter(e => e.t === 'tick').length, 12);
+});
+ok('문자판이 밀리면 모두 한 칸씩 실려 가고, XI에 섰던 이는 한 번 더 움직인다', () => {
+  const s = mk([['noeul', 11]], [['pend', 5]], { quirks: [{ rot: 2, k: 'slip', dir: 1 }] }); E.advance(s);
+  assert.equal(s.hand, 11); E.act(s, { type: 'wait' }); E.advance(s);
+  assert.equal(s.rot, 2); assert.equal(s.hand, 0); assert.equal(H(s, 'noeul').pos, 0); assert.equal(H(s, 'pend').pos, 6);
+  assert.equal(s.phase, 'await');
+});
+ok('손아귀가 닫히면 바퀴마다 늙고 1 피해, 세 번째엔 재가 된다', () => {
+  const s = mk([['noeul', 6]], [['bell', 0]], { hourStart: 2, graspIn: 1 }); E.advance(s);
+  for (let i = 0; i < 3 && s.phase === 'await'; i++) { E.act(s, { type: 'wait' }); E.advance(s); }
+  assert.equal(s.age, 3); assert.equal(s.phase, 'lost'); assert.ok(s.log.some(e => e.t === 'end' && e.aged));
+});
+ok('부탁: 세 바퀴 안에 끝내기, 정각에 쓰러뜨리기', () => {
+  const mkq = (q, o) => E.createBattle(Object.assign({ id: 't', name: 't', hourStart: 3, graspIn: 9, heroes: [3], enemies: [{ k: 'rust', pos: 4 }] }, o || {}), P(['noeul']), [], 5, { quest: q });
+  let s = mkq({ k: 'fast', n: 1 }); E.advance(s); E.act(s, { type: 'strike', slot: 4 });
+  assert.equal(s.phase, 'won'); assert.equal(s.quest.state, 'done');
+  s = mkq({ k: 'hourkill' }); E.advance(s); E.act(s, { type: 'strike', slot: 4 });
+  assert.equal(s.quest.state, 'done');
+  s = mkq({ k: 'hourkill' }, { hourStart: 8 }); E.advance(s); E.act(s, { type: 'strike', slot: 4 });
+  assert.equal(s.quest.state, 'failed');
+  s = mkq({ k: 'fast', n: 1 }, { enemies: [{ k: 'bell', pos: 9 }] }); E.advance(s); E.act(s, { type: 'wait' }); E.advance(s);
+  assert.equal(s.quest.state, 'failed');
 });
 console.log(n + '개 규칙 통과');

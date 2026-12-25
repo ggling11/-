@@ -17,7 +17,7 @@ const URL = process.env.URL || 'http://localhost:8765/index.html';
   for (let i = 0; i < 400; i++) {
     const st = await page.evaluate(() => ({ screen: NH.app.screen, node: NH.app.run.node, idle: NH.B.idle(), turns: NH.B.state() ? NH.B.state().tick : 0 }));
     if (st.screen === 'reward') { await page.click('#cards .card[data-i="0"]'); continue; }
-    if (st.screen === 'map') { await page.click('#b-enter'); continue; }
+    if (st.screen === 'map') { await page.click('#b-enter'); if (await page.isVisible('#road')) { await page.click('#road-cards .card:last-child'); await page.click('#b-road-go'); } continue; }
     if (st.screen === 'battle' && st.idle) { if (st.node === 1 && st.turns > 14) break; await page.evaluate(() => { const b = __bot.best(NH.B.state(), 0).a; const s = NH.B.state(); const j = s.units.find((u) => u.kind === 'jaturi' && u.id === s.active); const L = NH.B.legal(); NH.B.doAct(j && L.skill.ready && s.enc !== 'gate' ? { type: 'skill', slot: (s.hand + 6) % 12 } : b); }); continue; }
     await page.waitForTimeout(20);
   }

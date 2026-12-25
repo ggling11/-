@@ -18,6 +18,9 @@
     frost: { rimA: P.sky, rimB: P.blue, rimC: P.plumD, inner: P.blue, innerD: P.plumD, num: P.lilac, track: '#070818' },
     grasp: { rimA: P.lilac, rimB: P.plum, rimC: P.plumD, inner: P.gold, innerD: P.goldD, num: P.goldL, track: '#0b0718' },
   };
+  // 움직이는 것들은 옛 만화처럼 "투스"로 그린다: 초당 열두 장. 박자는 열두 장(반 초)에 한 번.
+  const FRAME = 1000 / 12;
+  const HUE = { crimson: P.crimL, gold: P.gold, plum: P.lilac, blue: P.sky };
   const ROMAN = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
   const ang = (slot) => -Math.PI / 2 + (slot * TAU) / 12;
 
@@ -234,35 +237,216 @@
     }
   }
 
-  function token(ctx, g, u, t, img, o) {
-    o = o || {};
-    const r = g.tr * (u.scale || 1);
-    ctx.save();
-    ctx.translate(o.x, o.y);
-    if (u.side === 'hero') {
-      hpRing(ctx, r, u.hp, u.max, P.goldL, 'rgba(120,70,20,0.5)');
-      disc(ctx, 0, 0, r, P.plumDD);
-      if (img && img.complete && img.naturalWidth) {
-        ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, TAU); ctx.clip();
-        ctx.drawImage(img, -r, -r, r * 2, r * 2); ctx.restore();
+  // 고무호스 다리: 마디 없는 가락 둘과 둥근 신. phase가 없으면 서 있고, 있으면 걷는 그림이다.
+  function legs(ctx, r, o) {
+    ctx.lineCap = 'round'; ctx.lineWidth = r * (o.w || 0.15); ctx.strokeStyle = o.col || P.cream;
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      let hx, fx, fy, dir, mx;
+      if (o.phase == null) {
+        hx = side * r * 0.24; fx = side * r * 0.3 - side * (o.knock || 0); fy = o.ground; dir = side;
+        mx = (hx + fx) / 2 + side * r * (0.04 + (o.bend || 0) * 1.6); // 몸이 내려앉으면 무릎이 밖으로 휜다
+      } else {
+        const a = (o.phase + i * 0.5) * TAU;
+        hx = side * r * 0.1; dir = o.face || 1;
+        fx = dir * Math.cos(a) * r * 0.44; fy = o.ground - Math.max(0, Math.sin(a)) * r * 0.26;
+        mx = (hx + fx) / 2 + dir * r * 0.16;
       }
-      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.lineWidth = Math.max(1, r * 0.07); ctx.strokeStyle = P.goldD; ctx.stroke();
-    } else {
-      hpRing(ctx, r, u.hp, u.max, P.crimL, 'rgba(110,18,38,0.55)');
-      disc(ctx, 0, 0, r, u.kin === 'hand' ? P.plumDD : '#160a1c');
-      ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, TAU); ctx.clip();
-      const ic = ICON[u.kind] || ICON.rust;
-      ic(ctx, r * 0.86, t, u);
-      ctx.restore();
-      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.lineWidth = Math.max(1, r * 0.06); ctx.strokeStyle = P.crimD; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(hx, o.hipY); ctx.quadraticCurveTo(mx, (o.hipY + fy) / 2, fx, fy); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(fx + dir * r * 0.1, fy - r * 0.02, r * 0.2, r * 0.12, 0, 0, TAU); ctx.fillStyle = o.shoe || P.gold; ctx.fill();
     }
+  }
+
+  // 박자에 맞춘 무릎 굽힘: 내려앉고(1), 올라오고, 살짝 튀어 오른 뒤(-) 선다.
+  function beat(fr, len) { const k = ((fr % len) + len) % len; return k === 0 ? 1 : k === 1 ? 0.45 : k === 2 ? -0.3 : 0; }
+
+  /* 아이의 토큰: 얼굴이 든 회중시계에 다리가 달렸다.
+     가만히 있을 때도 박자에 맞춰 무릎을 굽히고 숨을 쉰다. 걸을 때는 다리가 종종거린다.
+     나이(age): 0 아이, 1 훌쩍 자람(다리가 길다), 2 늙음(굽고, 바래고, 지팡이). */
+  function heroToken(ctx, r, u, t, img, o) {
+    const fr = Math.floor(t / FRAME);
+    const age = o.age || 0, still = !!o.still;
+    const rb = r * 0.8, ground = r * 1.16;
+    const walking = u.walkP != null;
+    const hue = HUE[(NH.C && NH.C.heroes[u.kind] && NH.C.heroes[u.kind].hue) || 'gold'];
+    // 숨: 주기가 서로 맞지 않게 아이마다 어긋난다
+    const br = still ? 0 : Math.sin((t / 3234.5) * TAU + u.id * 1.7);
+    const sway = still ? 0 : Math.sin((t / 5534.5) * TAU + u.id * 2.3);
+    const dip = still || walking ? 0 : beat(fr, o.active ? 6 : age >= 2 ? 18 : 12) * (o.active ? 0.1 : 0.06);
+    const landK = u.land ? Math.floor((t - u.land) / FRAME) : 9;
+    const land = landK === 0 ? 0.14 : landK === 1 ? -0.06 : 0; // 내려설 때 한 번 눌렸다 튄다
+    const hurt = (u.flash || 0) * 0.16;
+    const sy = 1 + br * 0.02 - land - hurt - Math.max(0, dip) * 0.3, sx = 1 - br * 0.012 + land * 0.8 + hurt * 0.8 + Math.max(0, dip) * 0.22;
+    const legLen = r * (age === 1 ? 0.66 : 0.44);
+    let cy = ground - legLen - rb * 1.2 + dip * r; // 다리는 체력 고리 아래로 드러난다
+    let phase = null;
+    if (walking) { phase = (u.walkP * 2) % 1; cy -= r * (0.06 + Math.abs(Math.sin(phase * TAU)) * 0.07); }
+    const shiver = o.danger && !walking && !still ? (fr % 2 ? 1 : -1) * r * 0.035 : 0;
+    const tilt = sway * 0.05 + (age >= 2 ? 0.2 * (u.face || 1) : 0) + (walking ? 0.1 * (u.face || 1) : 0);
+    ctx.save();
+    ctx.translate(0, ground); ctx.scale(sx, sy); ctx.translate(0, -ground);
+    if (age >= 2) { // 지팡이
+      const cx = (u.face || 1) * r * 0.78;
+      ctx.lineCap = 'round'; ctx.lineWidth = r * 0.09; ctx.strokeStyle = P.goldD;
+      ctx.beginPath(); ctx.moveTo(cx, ground); ctx.lineTo(cx, cy + rb * 0.2); ctx.arc(cx - (u.face || 1) * r * 0.12, cy + rb * 0.2, r * 0.12, u.face < 0 ? Math.PI : 0, u.face < 0 ? 0 : Math.PI, u.face >= 0); ctx.stroke();
+    }
+    legs(ctx, r, { ground, hipY: cy + rb * 0.7, phase, face: u.face || 1, col: age >= 2 ? '#cfc6b8' : P.cream, shoe: hue, knock: shiver, bend: Math.max(0, dip) });
+    ctx.translate(shiver * 0.5, cy); ctx.rotate(tilt);
+    hpRing(ctx, rb, u.hp, u.max, P.goldL, 'rgba(120,70,20,0.5)');
+    disc(ctx, 0, 0, rb, P.plumDD);
+    if (img && img.complete && img.naturalWidth) {
+      ctx.save(); ctx.beginPath(); ctx.arc(0, 0, rb * 0.98, 0, TAU); ctx.clip();
+      ctx.drawImage(img, -rb, -rb, rb * 2, rb * 2);
+      if (age > 0) { // 빛이 바랜다
+        ctx.globalCompositeOperation = 'saturation';
+        if (ctx.globalCompositeOperation === 'saturation') { ctx.globalAlpha = age === 1 ? 0.45 : 0.95; ctx.fillStyle = '#808080'; ctx.fillRect(-rb, -rb, rb * 2, rb * 2); }
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = age === 1 ? 0.08 : 0.2; ctx.fillStyle = P.cream; ctx.fillRect(-rb, -rb, rb * 2, rb * 2); ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, rb, 0, TAU); ctx.lineWidth = Math.max(1, rb * 0.07); ctx.strokeStyle = P.goldD; ctx.stroke();
+    overlays(ctx, rb, u, t);
+    ctx.restore();
+  }
+
+  function overlays(ctx, r, u, t) {
     if (u.flash > 0) { ctx.globalAlpha = Math.min(1, u.flash); disc(ctx, 0, 0, r * 1.02, u.flashCol || P.cream); ctx.globalAlpha = 1; }
     if (u.stun > 0) { // 멈춤: 토큰 위에 멎은 두 줄
       ctx.globalAlpha = 0.6; disc(ctx, 0, 0, r, P.plumDD); ctx.globalAlpha = 1;
       ctx.fillStyle = P.lilac; ctx.fillRect(-r * 0.3, -r * 0.34, r * 0.2, r * 0.68); ctx.fillRect(r * 0.1, -r * 0.34, r * 0.2, r * 0.68);
     }
     if (u.ward) { star4(ctx, r * 0.78, -r * 0.78, r * 0.3, P.sky, t * 0.002); }
+  }
+
+  function token(ctx, g, u, t, img, o) {
+    o = o || {};
+    const r = g.tr * (u.scale || 1);
+    ctx.save();
+    ctx.translate(o.x, o.y);
+    if (u.side === 'hero') heroToken(ctx, r, u, t, img, o);
+    else {
+      // 적은 엇박에 들썩인다. 손가락은 들썩이지 않는다.
+      const fr = Math.floor(t / FRAME);
+      const dip = o.still || u.kin === 'hand' ? 0 : Math.max(0, beat(fr + 6, 12)) * 0.05 + (u.flash || 0) * 0.12;
+      const legged = u.kind === 'rust';
+      const rb = legged ? r * 0.86 : r, ground = r * 1.16;
+      ctx.translate(0, r); ctx.scale(1 + dip * 0.7, 1 - dip); ctx.translate(0, -r);
+      if (legged) {
+        const walking = u.walkP != null;
+        legs(ctx, r, { ground, hipY: r * 0.4, phase: walking ? (u.walkP * 2) % 1 : null, face: u.face || 1, col: '#e07a2c', shoe: '#b4511e', w: 0.12 });
+        ctx.translate(0, -r * 0.16 - (walking ? Math.abs(Math.sin(u.walkP * 2 * TAU)) * r * 0.08 : 0));
+      }
+      hpRing(ctx, rb, u.hp, u.max, P.crimL, 'rgba(110,18,38,0.55)');
+      disc(ctx, 0, 0, rb, u.kin === 'hand' ? P.plumDD : '#160a1c');
+      ctx.save(); ctx.beginPath(); ctx.arc(0, 0, rb * 0.98, 0, TAU); ctx.clip();
+      const ic = ICON[u.kind] || ICON.rust;
+      ic(ctx, rb * 0.86, t + (u.spin || 0), u);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(0, 0, rb, 0, TAU); ctx.lineWidth = Math.max(1, rb * 0.06); ctx.strokeStyle = P.crimD; ctx.stroke();
+      overlays(ctx, rb, u, t);
+    }
     ctx.restore();
+  }
+
+  /* ---------- 길에서 만나는 이들 ---------- */
+  // 셋 다 시계 부품에 다리가 달린 것들이다. 아이들과 같은 박자로 들썩인다.
+  const NPC = {
+    key(ctx, r, t) { // 태엽 할멈: 나비 모양 태엽 감개
+      const fr = Math.floor(t / FRAME), dip = beat(fr, 12) * 0.07;
+      legs(ctx, r, { ground: r * 1.05, hipY: r * 0.5, col: P.cream, shoe: P.crim, bend: Math.max(0, dip) });
+      ctx.save(); ctx.translate(0, dip * r); ctx.rotate(Math.sin((t / 4200) * TAU) * 0.06);
+      ctx.fillStyle = P.goldD; ctx.fillRect(-r * 0.1, -r * 0.05, r * 0.2, r * 0.75);
+      ctx.fillStyle = P.gold; ctx.fillRect(-r * 0.2, r * 0.45, r * 0.4, r * 0.16);
+      [-1, 1].forEach((sd) => { ctx.beginPath(); ctx.ellipse(sd * r * 0.42, -r * 0.3, r * 0.4, r * 0.3, sd * 0.35, 0, TAU); ctx.fillStyle = sd < 0 ? P.goldL : P.gold; ctx.fill(); disc(ctx, sd * r * 0.44, -r * 0.3, r * 0.15, P.face); });
+      disc(ctx, 0, -r * 0.24, r * 0.2, P.gold);
+      disc(ctx, -r * 0.07, -r * 0.26, r * 0.035, P.ink); disc(ctx, r * 0.07, -r * 0.26, r * 0.035, P.ink);
+      poly(ctx, [-r * 0.3, -r * 0.52, 0, -r * 0.78, r * 0.3, -r * 0.52, 0, -r * 0.42], P.crim); // 머릿수건
+      ctx.restore();
+    },
+    chick(ctx, r, t) { // 길 잃은 뻐꾸기: 아직 작다
+      const fr = Math.floor(t / FRAME), dip = beat(fr, 6) * 0.08;
+      legs(ctx, r, { ground: r * 1.05, hipY: r * 0.45, col: P.goldL, shoe: P.gold, w: 0.08, bend: Math.max(0, dip) });
+      ctx.save(); ctx.translate(0, dip * r + r * 0.05); ctx.rotate(Math.sin((t / 2600) * TAU) * 0.12);
+      disc(ctx, 0, 0, r * 0.58, P.plum);
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.58, 0.4, Math.PI + 0.4); ctx.fillStyle = P.plumD; ctx.fill();
+      poly(ctx, [-r * 0.1, -r * 0.5, -r * 0.24, -r * 0.86, r * 0.08, -r * 0.56], P.crim);
+      poly(ctx, [r * 0.4, -r * 0.16, r * 0.92, -r * 0.02, r * 0.4, r * 0.12], P.goldL);
+      disc(ctx, r * 0.14, -r * 0.14, r * 0.17, P.cream); disc(ctx, r * 0.18, -r * 0.14, r * 0.08, P.ink);
+      ctx.restore();
+    },
+    glass(ctx, r, t) { // 모래시계 장수
+      const fr = Math.floor(t / FRAME), dip = beat(fr, 12) * 0.06;
+      legs(ctx, r, { ground: r * 1.05, hipY: r * 0.55, col: P.cream, shoe: P.plum, bend: Math.max(0, dip) });
+      ctx.save(); ctx.translate(0, dip * r);
+      poly(ctx, [-r * 0.5, -r * 0.6, r * 0.5, -r * 0.6, r * 0.06, 0, r * 0.5, r * 0.6, -r * 0.5, r * 0.6, -r * 0.06, 0], P.plumD);
+      const k = (t / 9000) % 1; // 모래가 떨어진다
+      poly(ctx, [-r * 0.36 * (1 - k), -r * 0.46 + k * r * 0.4, r * 0.36 * (1 - k), -r * 0.46 + k * r * 0.4, r * 0.04, -r * 0.04, -r * 0.04, -r * 0.04], P.goldL);
+      poly(ctx, [-r * 0.4, r * 0.52, r * 0.4, r * 0.52, r * 0.4 * (1 - k * 0.8), r * 0.52 - k * r * 0.34, -r * 0.4 * (1 - k * 0.8), r * 0.52 - k * r * 0.34], P.gold);
+      if (fr % 2) { ctx.fillStyle = P.goldL; ctx.fillRect(-r * 0.015, 0, r * 0.03, r * 0.5); }
+      ctx.fillStyle = P.gold; ctx.fillRect(-r * 0.6, -r * 0.7, r * 1.2, r * 0.12); ctx.fillRect(-r * 0.6, r * 0.58, r * 1.2, r * 0.12);
+      disc(ctx, -r * 0.14, -r * 0.84, r * 0.05, P.cream); disc(ctx, r * 0.14, -r * 0.84, r * 0.05, P.cream);
+      poly(ctx, [-r * 0.44, -r * 0.94, r * 0.44, -r * 0.94, r * 0.26, -r * 1.3, -r * 0.26, -r * 1.3], P.crim); // 모자
+      ctx.fillStyle = P.crimD; ctx.fillRect(-r * 0.6, -r * 0.98, r * 1.2, r * 0.08);
+      ctx.restore();
+    },
+  };
+
+  /* ---------- 한 장짜리 그림에 숨 불어넣기 ----------
+     뼈대를 심을 수 없으니 그림을 가로 띠로 잘라 띠마다 조금씩 다르게 움직인다.
+     가슴께 띠가 늘었다 줄고(숨), 위로 갈수록 좌우로 더 흔들린다(머리와 머리카락이 늦게 따라온다). 발은 붙어 있다. */
+  function Puppet(canvas, opt) {
+    opt = opt || {};
+    const out = canvas.getContext('2d');
+    // 띠가 겹치는 자리가 두 번 칠해지지 않게, 한 장씩 따로 그린 다음 통째로 얹는다
+    const buf = document.createElement('canvas'), ctx = buf.getContext('2d');
+    const seed = Math.random() * 9;
+    const layers = []; // { img, a, to }
+    let raf = 0, on = false, lastFr = -1, lastSrc = '';
+    const still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function set(src) {
+      if (src === lastSrc) return; lastSrc = src;
+      const img = new Image(); img.src = src;
+      layers.forEach((l) => { l.to = 0; });
+      layers.push({ img, a: layers.length ? 0 : 1, to: 1 });
+      lastFr = -1;
+    }
+    function warp(im, alpha, t, w, h) {
+      const iw = im.naturalWidth, ih = im.naturalHeight;
+      const sc = Math.min(w / iw, h / ih), dw = iw * sc, dh = ih * sc;
+      const x0 = opt.align === 'left' ? 0 : (w - dw) / 2, N = 32, sh = ih / N;
+      const br = Math.sin((t / 3234.5) * TAU + seed), sway = Math.sin((t / 5534.5) * TAU + seed * 2);
+      let y = (h + dh) / 2;
+      for (let i = N - 1; i >= 0; i--) {
+        const v = (i + 0.5) / N, up = 1 - v;
+        const chest = Math.max(0, 1 - Math.abs(v - 0.5) / 0.22);
+        const hgt = (dh / N) * (1 + br * 0.022 * chest);
+        y -= hgt;
+        const dx = sway * dw * 0.007 * up * up + Math.sin((t / 2134.5) * TAU + v * 5 + seed) * dw * 0.002 * up;
+        ctx.drawImage(im, 0, i * sh, iw, sh, x0 + dx, y, dw, hgt + 0.7);
+      }
+    }
+    function frame(ts) {
+      if (!on) return;
+      raf = requestAnimationFrame(frame);
+      const fr = Math.floor(ts / FRAME);
+      if (fr === lastFr) return; lastFr = fr;
+      const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
+      const dpr = Math.min(2, root.devicePixelRatio || 1);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = buf.width = Math.round(w * dpr); canvas.height = buf.height = Math.round(h * dpr); }
+      out.setTransform(1, 0, 0, 1, 0, 0); out.clearRect(0, 0, canvas.width, canvas.height);
+      for (let i = layers.length - 1; i >= 0; i--) { const l = layers[i]; l.a += Math.sign(l.to - l.a) * Math.min(Math.abs(l.to - l.a), opt.fade || 0.12); if (l.to === 0 && l.a <= 0) layers.splice(i, 1); }
+      layers.forEach((l) => {
+        if (!(l.img.complete && l.img.naturalWidth)) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+        warp(l.img, 1, still ? 0 : fr * FRAME, w, h);
+        out.globalAlpha = l.a * (opt.alpha || 1); out.drawImage(buf, 0, 0); out.globalAlpha = 1;
+      });
+    }
+    return {
+      set,
+      start() { if (!on) { on = true; lastFr = -1; raf = requestAnimationFrame(frame); } },
+      stop() { on = false; cancelAnimationFrame(raf); },
+    };
   }
 
   // 손가락 몸통: 문자판 밖에서 테를 넘어 손끝 자리까지 뻗어 온다. 바깥으로 갈수록 어둠에 묻힌다.
@@ -345,5 +529,5 @@
     ctx.restore();
   }
 
-  NH.D = { P, THEMES, ROMAN, TAU, ang, geom, at, poly, disc, ringArc, star4, numeral, base, socket, longHand, shortHand, hub, ICON, hpRing, token, fingerBody, intentLine, badge, label, skySword, graspMark };
+  NH.D = { P, THEMES, ROMAN, TAU, FRAME, HUE, legs, beat, NPC, Puppet, ang, geom, at, poly, disc, ringArc, star4, numeral, base, socket, longHand, shortHand, hub, ICON, hpRing, token, fingerBody, intentLine, badge, label, skySword, graspMark };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

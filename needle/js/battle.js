@@ -14,6 +14,8 @@
   let mode = 'strike', sel = null, L = null, th = null, pv = null, insp = null;
   let theme = D.THEMES.ember, enc = null, onEnd = null, ended = false, shake = 0, banner = null, lastSay = '';
   let chain = 0, hooks = {}, tipText = '';
+  let tq = 0, undoSnap = null, artP = null;
+  const FRAME = D.FRAME; // 움직이는 것들은 초당 열두 장으로 그린다
   const imgs = {};
 
   // 받침에 맞춰 조사를 붙인다
@@ -39,12 +41,14 @@
   /* ---------- 화면용 상태 ---------- */
   function mirror() {
     // 이어 하기로 전투 중간에서 시작할 수도 있어서, 엔진 상태를 그대로 옮긴다
-    d = { hand: s.hand, hour: s.hour, rot: s.rot, graspAt: s.graspAt, graspClosed: !!s.graspClosed, marks: s.marks.map((m) => ({ slot: m.slot, kind: m.kind, t0: now - 1000 })), snag: s.snag, active: null, units: {}, glow: 0, tint: s.graspClosed ? 0.35 : 0, hourSpent: !!s.hourSpent };
+    d = { hand: s.hand, hour: s.hour, rot: s.rot, graspAt: s.graspAt, graspClosed: !!s.graspClosed, marks: s.marks.map((m) => ({ slot: m.slot, kind: m.kind, t0: now - 1000 })), snag: s.snag, active: null, units: {}, glow: 0, tint: s.graspClosed ? 0.35 : 0, hourSpent: !!s.hourSpent,
+      age: s.age || 0, quest: s.quest ? s.quest.state : null };
     s.units.forEach((u, i) => {
       d.units[u.id] = {
         id: u.id, side: u.side, kind: u.kind, name: u.name, kin: u.kin, pos: u.pos, a: u.pos, off: 0, lx: 0, ly: 0,
         hp: u.hp, max: u.max, alive: u.alive, stun: u.stun || 0, ward: !!u.ward, cd: u.cd || 0, intent: u.intent,
         scale: 1, pulse: 0, flash: 0, jit: 0, born: now + T(120 + i * 70), dead: 0, grow: 1,
+        walk: null, walkP: null, face: faceDir(u.pos, 1) || 1, land: 0, spin: 0,
       };
     });
   }
@@ -57,6 +61,31 @@
     return { x: p.x + u.lx * g.tr + jx, y: p.y + u.ly * g.tr + jy, a: p.a };
   }
   const spos = (slot, r) => D.at(g, slot, r == null ? g.rt : r);
+
+  /* ---------- 걸음 ----------
+     걷는 것은 여섯 장(반 초)에 두 걸음씩 종종거린다. 자리는 장마다 뚝뚝 옮겨 간다. */
+  // 화면에서 왼쪽으로 가는가 오른쪽으로 가는가. 거의 위아래로만 움직이면 보던 쪽을 그대로 본다.
+  function faceDir(slot, dl) { const x = -Math.sin(D.ang(slot + dl / 2)) * Math.sign(dl); return Math.abs(x) < 0.25 ? 0 : Math.sign(x); }
+  function endWalk(u) { const w = u.walk; if (!w) return; u.a = w.from + w.dl; u.off = 0; u.walk = null; u.walkP = null; u.land = tq; }
+  function startWalk(u, dl, lane, frames, quiet) {
+    if (u.walk) endWalk(u);
+    const f = faceDir(u.a, dl); if (f) u.face = f;
+    if (B.fast || reduce) { tween(u, 'a', u.a + dl, 190, easeOut); return 180; }
+    const n = frames || 6;
+    u.walk = { t0: tq, from: u.a, dl, lane: lane || 0, dur: n * FRAME };
+    u.walkP = 0;
+    if (!quiet) A.patter();
+    return (n + 1) * FRAME;
+  }
+  function stepWalks() {
+    Object.values(d.units).forEach((u) => {
+      const w = u.walk; if (!w) return;
+      const p = (tq - w.t0) / w.dur;
+      if (p >= 1) { endWalk(u); return; }
+      const k = Math.max(0, p);
+      u.walkP = k; u.a = w.from + w.dl * k; u.off = w.lane * Math.sin(k * Math.PI);
+    });
+  }
 
   /* ---------- 효과 ---------- */
   function addFx(o) { if (B.fast) return; o.t0 = now; fx.push(o); }
@@ -86,20 +115,53 @@
       }
       case 'grasp': d.graspClosed = true; d.tint = 1; tween(d, 'tint', 0.35, 900); A.grab(); A.toll(); showBanner('손아귀가 닫혔다', P.lilac, 1300); shake = 10; updateBar(); return 900;
       case 'snag': d.snag = e.slot; A.grab(); showBanner('손이 큰바늘을 노린다', P.lilac, 1100); addFx({ k: 'pulse', slot: e.slot, col: P.lilac, dur: 800 }); return 620;
-      case 'turn': d.active = e.id; return 0;
+      case 'turn': {
+        d.active = e.id;
+        if (!e.baton) return 0;
+        const u = du(e.id), p = upos(u);
+        addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.7, txt: '이어받기', col: P.goldL, dur: 700, sz: 0.6 });
+        return 160;
+      }
+      case 'slip': { // 문자판이 한 칸 밀린다
+        showBanner('문자판이 밀린다', P.goldL, 1100); A.clunk(); shake = 12;
+        Object.values(d.units).forEach((u) => { if (!u.alive) return; if (u.walk) endWalk(u); u.pos = E.mod(u.pos + e.dir); tween(u, 'a', u.a + e.dir, 380, easeBack); u.land = tq + 4 * FRAME; });
+        for (let i = 0; i < 12; i++) addFx({ k: 'pulse', slot: i, col: P.gold, dur: 420, at: i * 18 });
+        updateBar();
+        return 640;
+      }
+      case 'age': { // 쥐어짜인 시간이 아이들에게서 샌다
+        d.age = e.age; A.age(e.age); updateBar();
+        showBanner(e.age === 1 ? '아이들이 훌쩍 자랐다' : e.age === 2 ? '아이들이 늙었다' : '아이들이 재가 되었다', P.lilac, 1300);
+        Object.values(d.units).forEach((u) => { if (u.alive && u.side === 'hero') { u.land = tq; const p = upos(u); addFx({ k: 'burst', x: p.x, y: p.y, col: P.lilac, dur: 420, r: g.tr * 1.9 }); } });
+        return 820;
+      }
+      case 'quest': {
+        d.quest = e.state; updateBar();
+        if (e.state === 'done') { A.chime(true); showBanner('부탁을 들어주었다', P.goldL, 1100); return 520; }
+        showBanner('부탁은 틀어졌다', P.crimL, 900); return 380;
+      }
       case 'hourSpent': d.hourSpent = true; return 0;
       case 'skip': { const u = du(e.id); u.stun = Math.max(0, u.stun - 1); const p = upos(u); addFx({ k: 'text', x: p.x, y: p.y - g.tr * 1.5, txt: '멈춤', col: P.lilac, dur: 700 }); A.stun(); say(josa(u.name, '은', '는') + ' 멈춰 있다.'); return 380; }
       case 'act': return playAct(e);
       case 'move': {
         const u = du(e.id); const dl = E.delta(e.from, e.to); u.pos = e.to;
+        if (u.walk) endWalk(u);
         if (e.how === 'leap') { tween(u, 'a', u.a + dl, 300, easeIO); bump(u, 'off', -0.2, 300); addFx({ k: 'trail', id: u.id, dur: 300 }); A.slash(2); return 300; }
         if (e.how === 'lunge') { tween(u, 'a', u.a + dl, 130, easeOut); addFx({ k: 'trail', id: u.id, dur: 200 }); return 130; }
         if (e.how === 'push' || e.how === 'pull') { tween(u, 'a', u.a + dl, 170, easeOut); A.step(); return 150; }
+        if (e.how === 'step' && u.side === 'hero') return startWalk(u, dl, 0, 6);
+        if (e.how === 'step' && u.kind === 'rust') return startWalk(u, dl, 0, 4, true);
+        if (u.kind === 'cog') tween(u, 'spin', (u.spin || 0) + dl * 1300, 190, easeOut); // 구르는 것은 구른다
         tween(u, 'a', u.a + dl, 190, easeOut); A.step(); return 180;
       }
       case 'swap': {
         const a = du(e.a), b = du(e.b);
         a.pos = e.pb; b.pos = e.pa;
+        if (a.walk) endWalk(a); if (b.walk) endWalk(b);
+        if (e.how === 'walk') { // 걸어서 비켜 지나간다: 하나는 바깥 길로, 하나는 안쪽 길로
+          A.swap(); startWalk(b, E.delta(e.pb, e.pa), 0.075, 6, true);
+          return startWalk(a, E.delta(e.pa, e.pb), -0.075, 6);
+        }
         tween(a, 'a', a.a + E.delta(e.pa, e.pb), 320, easeIO); tween(b, 'a', b.a + E.delta(e.pb, e.pa), 320, easeIO);
         bump(a, 'off', -0.2, 320); bump(b, 'off', 0.1, 320); A.swap(); return 320;
       }
@@ -209,7 +271,7 @@
         th = summarize(E.threats(s));
         A.turn();
         const u = E.unit(s, s.active);
-        const art = $('b-art'); if (art && art.dataset.k !== u.kind) { art.dataset.k = u.kind; art.src = 'art/' + u.kind + '.webp'; }
+        if (artP) artP.set('art/' + u.kind + '.webp');
         tipText = (hooks.onTurn && hooks.onTurn(s, L, th)) || '';
         renderPanel(); updateBar();
       }
@@ -217,7 +279,7 @@
       ended = true; L = null; renderPanel();
       const won = s.phase === 'won';
       if (won) A.win(); else A.lose();
-      showBanner(won ? (s.boss ? '손가락이 펴졌다' : '한 시간이 풀렸다') : '바늘이 멈췄다', won ? P.goldL : P.crimL, 1800);
+      showBanner(won ? (s.boss ? '손가락이 펴졌다' : '한 시간이 풀렸다') : (s.age >= E.AGE_MAX ? '아이들이 재가 되었다' : '바늘이 멈췄다'), won ? P.goldL : P.crimL, 1800);
       setTimeout(() => { if (onEnd) onEnd(s); }, T(1700));
     }
   }
@@ -240,13 +302,14 @@
     const nowHits = {}, dies = {};
     f.now.forEach((e) => { if (e.t === 'hit') nowHits[e.id] = (nowHits[e.id] || 0) + e.dmg; if (e.t === 'die') dies[e.id] = true; });
     const later = [], fall = {};
-    let ticks = 0; const laterDies = {};
+    let ticks = 0, baton = 0; const laterDies = {};
+    f.now.forEach((e) => { if (e.t === 'turn' && e.baton) baton = e.id; });
     f.later.forEach((e) => {
       if (e.t === 'tick') ticks++;
       if (e.t === 'hit') { const src = E.unit(s, e.by); if (!(src && src.side === 'hero')) later.push({ slot: e.slot, dmg: e.dmg, ticks, by: e.by, id: e.id }); else if (e.kind === 'fall') fall[e.id] = (fall[e.id] || 0) + e.dmg; }
       if (e.t === 'die') laterDies[e.id] = true;
     });
-    pv = { fall, area: sel.type === 'wait' ? [] : E.areaOf(s, sel), nowHits, dies, later: summarize(later), laterDies, again: againAfter(f) };
+    pv = { fall, area: sel.type === 'wait' ? [] : E.areaOf(s, sel), nowHits, dies, later: summarize(later), laterDies, again: againAfter(f), baton };
     A.select(); renderPanel();
   }
   // 이 수를 두면 바늘이 몇 똑딱 뒤에 다시 닿는가 (0이면 이번 바퀴엔 다시 안 닿는다)
@@ -266,7 +329,9 @@
     if (!L || !sel) return;
     const a = sel;
     const n0 = s.log.length;
+    const snap = (s.undoLeft || 0) > 0 ? E.clone(s) : null;
     if (!E.act(s, a)) { A.deny(); return; }
+    if (snap) { snap.log = []; undoSnap = snap; }
     E.advance(s);
     q = q.concat(s.log.slice(n0));
     L = null; sel = null; pv = null; th = null; insp = null; tipText = ''; chain = a.type === 'wait' ? 0 : chain;
@@ -275,6 +340,23 @@
     if (B.fast) { let guard = 0; while (q.length && guard++ < 5000) play(q.shift()); wait = 0; settle(); }
   }
   function cancel() { sel = null; pv = null; insp = null; renderPanel(); }
+  // 무르기: 전투마다 한 번, 방금 둔 수를 두기 전으로 되돌린다. 규칙이 전부 정해져 있어서 되돌려도 새로 알게 되는 것은 없다.
+  function undo() {
+    if (!L || !undoSnap || q.length || wait > 0) { A.deny(); return; }
+    A.init();
+    const snap = undoSnap, left = (s.undoLeft || 0) - 1;
+    undoSnap = null;
+    Object.keys(s).forEach((k) => { delete s[k]; }); Object.assign(s, snap); s.undoLeft = left; s.log = [];
+    q = []; fx = []; tw = []; L = null; sel = null; pv = null; th = null; insp = null; chain = 0; tipText = '';
+    mirror(); A.rewind(); showBanner('한 수 물렀다', P.sky, 800); updateBar();
+    settle();
+  }
+  // 그 칸을 누르면 무엇을 하는가: 아군이 선 칸은 자리 바꿈이 먼저다(엇베기는 적 쪽 칸을 눌러 쓴다).
+  function typeFor(slot) {
+    if (L.step.swaps.indexOf(slot) >= 0) return 'step';
+    if (L.strike.targets.indexOf(slot) >= 0) return 'strike';
+    return L.step.targets.indexOf(slot) >= 0 ? 'step' : null;
+  }
 
   function tapSlot(slot) {
     if (!L || q.length || wait > 0) { return; }
@@ -282,10 +364,7 @@
     if (sel && sel.type !== 'wait' && pv && (sel.slot === slot || pv.area.indexOf(slot) >= 0)) { confirm(); return; }
     const u = E.unitAt(s, slot);
     if (mode === 'skill' && L.skill.ready && L.skill.targets.indexOf(slot) >= 0) { choose({ type: 'skill', slot }); return; }
-    if (mode === 'strike') {
-      if (L.strike.targets.indexOf(slot) >= 0) { choose({ type: 'strike', slot }); return; }
-      if (L.step.targets.indexOf(slot) >= 0) { choose({ type: 'step', slot }); return; }
-    }
+    if (mode === 'strike') { const ty = typeFor(slot); if (ty) { choose({ type: ty, slot }); return; } }
     if (u) { sel = null; pv = null; insp = u.id; A.ui(); renderPanel(); return; }
     cancel();
   }
@@ -313,7 +392,11 @@
     const out = [];
     const u = E.unit(s, s.active);
     if (sel.type === 'wait') out.push('기다린다. 바늘이 지나간다.');
-    else if (sel.type === 'step') {
+    else if (sel.type === 'step' && E.unitAt(s, sel.slot)) {
+      const o = E.unitAt(s, sel.slot), cw = E.delta(u.pos, sel.slot) > 0;
+      out.push('<b>' + josa(o.name, '과', '와') + ' 자리를 바꾼다.</b> ' + (pv.baton ? josa(o.name, '이', '가') + ' 이 칸에서 <b>바로 움직인다</b>.' : josa(o.name, '은', '는') + ' 이번 똑딱엔 이미 움직였다.')
+        + ' ' + josa(u.name, '은', '는') + (cw ? ' 다음 칸에서 <b>한 번 더</b> 움직인다.' : ' 바늘 뒤에 남는다.'));
+    } else if (sel.type === 'step') {
       const cw = E.delta(u.pos, sel.slot) > 0;
       out.push(cw ? '시계 방향으로 한 칸. 바늘이 곧 다시 닿아 <b>한 번 더</b> 움직인다.' : (u.backstep ? '거슬러 한 칸. <b>거꾸로 신</b> 덕에 바늘이 다시 닿는다.' : '거슬러 한 칸. 바늘 뒤에 남아 <b>이번 바퀴 차례는 끝난다</b>.'));
     } else {
@@ -321,6 +404,7 @@
       const hits = Object.keys(pv.nowHits).map((id) => { const x = E.unit(s, +id); return (x.side === 'hero' ? '<em>' + x.name + '</em>' : x.name) + ' ' + pv.nowHits[id] + (pv.dies[id] ? ' · 쓰러짐' : ''); });
       const falls = Object.keys(pv.fall).map((id) => { const x = E.unit(s, +id); return (x.side === 'hero' ? '<em>' + x.name + '</em>' : x.name) + ' ' + pv.fall[id] + (pv.laterDies[id] ? ' · 쓰러짐' : ''); });
       out.push('<b>' + def.name + '</b>' + (L.hour ? ' <span class="hr">정각</span>' : '') + (hits.length ? ' → ' + hits.join(', ') : (u.kind === 'jaturi' && sel.type === 'skill' ? ' → 바늘이 닿으면 ' + (falls.length ? falls.join(', ') : '빈칸에 떨어진다') : '')));
+      if (pv.baton) { const o = E.unit(s, pv.baton); out.push('바늘 칸에 들어온 <b>' + josa(o.name, '이', '가') + ' 바로 움직인다</b>.'); }
       if (pv.again) out.push(pv.again === 1 ? '바늘이 곧 다시 닿아 <b>한 번 더</b> 움직인다.' : pv.again + '똑딱 뒤 바늘이 다시 닿는다.');
     }
     const tot = Object.keys(pv.later.byId).reduce((a, id) => { const x = E.unit(s, +id); return a + (x && x.side === 'hero' ? pv.later.byId[id] : 0); }, 0);
@@ -345,6 +429,7 @@
     if (!L) {
       el.className = 'panel idle';
       el.innerHTML = '<div class="who"><div class="nm"><b class="dim">똑, 딱.</b></div></div><div class="say">' + esc(lastSay || '') + '</div>';
+      syncUndo();
       return;
     }
     const u = E.unit(s, s.active), def = C.heroes[u.kind];
@@ -353,7 +438,7 @@
     h += '<div class="flags">' + (L.hour ? '<span class="flag hr">정각 · 피해 ' + (E.has(s, 'lume') ? 3 : 2) + '배</span>' : '') + (inc ? '<span class="flag warn">한 바퀴 안에 -' + inc + '</span>' : '') + '</div></div>';
     const noStrike = !L.strike.targets.length;
     h += '<div class="acts">';
-    h += '<button type="button" data-m="strike" class="act' + (mode === 'strike' && (!sel || sel.type !== 'wait') ? ' on' : '') + '"><b>' + def.strike.name + '</b><small>' + (noStrike ? '닿는 적이 없다 · 빈칸을 눌러 걷기' : def.strike.short) + '</small></button>';
+    h += '<button type="button" data-m="strike" class="act' + (mode === 'strike' && (!sel || sel.type !== 'wait') ? ' on' : '') + '"><b>' + def.strike.name + '</b><small>' + (noStrike ? '닿는 적이 없다 · 옆 칸을 눌러 걷기' : def.strike.short) + '</small></button>';
     h += '<button type="button" data-m="skill" class="act skill' + (mode === 'skill' ? ' on' : '') + (L.skill.ready ? '' : ' off') + '"><b>' + def.skill.name + '</b><small>' + (L.skill.ready ? def.skill.short : '대기 ' + L.skill.cd + '바퀴') + '</small></button>';
     h += '<button type="button" data-m="wait" class="act wait' + (sel && sel.type === 'wait' ? ' on' : '') + '"><b>기다림</b></button>';
     h += '</div>';
@@ -362,20 +447,34 @@
     } else if (insp != null && E.unit(s, insp)) {
       h += '<div class="say"><p>' + inspectText(E.unit(s, insp)) + '</p></div>';
     } else {
-      const tip = mode === 'skill' ? def.skill.desc : (noStrike ? '빛나는 빈칸을 눌러 걷는다. 시계 방향(금빛)이면 곧 한 번 더 움직인다.' : '빛나는 칸을 눌러 수를 고른다. 같은 칸을 한 번 더 누르면 둔다.');
+      const tip = mode === 'skill' ? def.skill.desc : (noStrike ? '빛나는 옆 칸을 눌러 걷는다. 시계 방향(금빛)이면 곧 한 번 더 움직인다. 아군이 선 칸이면 자리를 바꾼다.' : '빛나는 칸을 눌러 수를 고른다. 같은 칸을 한 번 더 누르면 둔다.');
       h += tipText ? '<div class="say tip"><p>' + esc(tipText) + '</p></div>' : '<div class="say"><p class="dim">' + esc(tip) + '</p></div>';
     }
     el.className = 'panel';
     el.innerHTML = h;
+    syncUndo();
   }
+  function syncUndo() { const b = $('b-undo'); if (!b || !s) return; b.disabled = !(L && undoSnap); b.classList.toggle('spent', !(s.undoLeft > 0) && !undoSnap); }
 
   function updateBar() {
     if (!s || !enc) return;
     const left = E.mod(d.graspAt - Math.round(d.hour));
     $('b-rot').textContent = d.rot + '바퀴째';
     const gEl = $('b-grasp');
-    gEl.textContent = d.graspClosed ? '손아귀 닫힘 · 바퀴마다 -1' : '손아귀까지 ' + left + '바퀴';
+    // 다음 단계가 무엇인지 늘 적어 둔다
+    gEl.textContent = !d.graspClosed ? '손아귀까지 ' + left + '바퀴' : d.age >= 2 ? '늙었다 · 다음 바퀴에 재가 된다' : '손아귀 닫힘 · 다음 바퀴에 늙는다';
     gEl.className = 'grasp' + (d.graspClosed ? ' closed' : left <= 1 ? ' near' : '');
+    let h = '';
+    (s.events || []).forEach((e) => {
+      if (e.rot <= d.rot) return;
+      const def = C.quirks[e.k], near = e.rot === d.rot + 1;
+      h += '<button type="button" class="chip' + (near ? ' near' : '') + '" data-tip="' + esc(def.text(e)) + '">' + (near ? '다음 바퀴' : e.rot + '바퀴째') + ' · ' + def.name + '</button>';
+    });
+    if (s.quest) {
+      const def = C.quests[s.quest.k], st = d.quest || 'open';
+      h += '<button type="button" class="chip q ' + st + '" data-tip="' + esc('부탁: ' + def.name(s.quest) + '. ' + (st === 'done' ? '들어주었다.' : st === 'failed' ? '틀어졌다.' : '아직 열려 있다.')) + '">' + (st === 'done' ? '✓ ' : st === 'failed' ? '✕ ' : '부탁 · ') + def.name(s.quest) + '</button>';
+    }
+    const cEl = $('b-chips'); if (cEl && cEl.dataset.h !== h) { cEl.dataset.h = h; cEl.innerHTML = h; }
   }
 
   /* ---------- 그리기 ---------- */
@@ -443,8 +542,15 @@
       if (act) { ctx.save(); ctx.globalAlpha = 0.55 + pul * 0.35; ctx.beginPath(); ctx.arc(p.x, p.y, g.tr * sc * 1.36, 0, D.TAU); ctx.lineWidth = Math.max(1.5, g.tr * 0.07); ctx.strokeStyle = u.side === 'hero' ? P.cream : P.crimL; ctx.stroke(); ctx.restore(); }
       u.scale = sc;
       const inc = idle && u.side === 'hero' ? hot.byId[u.id] : 0;
-      D.token(ctx, g, u, now, imgs[u.kind], { x: p.x, y: p.y, danger: inc > 0 });
+      D.token(ctx, g, u, tq, imgs[u.kind], { x: p.x, y: p.y, danger: inc > 0, active: act && idle, age: u.side === 'hero' ? d.age : 0, still: reduce });
     });
+    if (idle && !sel && mode === 'strike') drawSwapMarks(pul);
+    // 자리를 바꾸면 누가 먼저 움직이는가
+    if (idle && sel && sel.type === 'step' && pv && duAt(sel.slot)) {
+      const me = du(s.active), o = duAt(sel.slot), pm = upos(me), po = upos(o);
+      if (pv.baton) D.label(ctx, po.x, po.y - g.tr * 1.75, '먼저', g.tr * 0.56, P.goldL);
+      if (pv.again) D.label(ctx, pm.x, pm.y - g.tr * 1.75, '다음', g.tr * 0.56, P.cream);
+    }
 
     // 하늘의 칼
     d.marks.forEach((m) => { const p = spos(m.slot, g.rt); const k = Math.min(1, (now - m.t0) / 300); D.skySword(ctx, p.x, p.y - g.tr * (1.2 + (1 - k) * 2), g.tr * 0.62, now, 0); });
@@ -474,8 +580,9 @@
       return;
     }
     if (mode === 'skill') { L.skill.targets.forEach((sl) => { fill(sl, P.lilac, 0.1 + pul * 0.08); ring(sl, P.lilac, 2); }); return; }
-    L.strike.targets.forEach((sl) => { if (!duAt(sl)) { ring(sl, 'rgba(255,217,138,0.5)', 1.5, 1.0); return; } fill(sl, P.goldL, 0.08 + pul * 0.1); ring(sl, P.goldL, 2.5); });
+    L.strike.targets.forEach((sl) => { if (L.step.swaps.indexOf(sl) >= 0) return; if (!duAt(sl)) { ring(sl, 'rgba(255,217,138,0.5)', 1.5, 1.0); return; } fill(sl, P.goldL, 0.08 + pul * 0.1); ring(sl, P.goldL, 2.5); });
     L.step.targets.forEach((sl) => {
+      if (duAt(sl)) { ring(sl, 'rgba(255,217,138,0.75)', 2, 1.42); return; } // 아군이 선 칸: 자리 바꿈 (표시는 토큰 위에 따로 그린다)
       const cw = E.delta(u.pos, sl) > 0; const p = spos(sl);
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a + (cw ? Math.PI / 2 : -Math.PI / 2));
       ctx.globalAlpha = cw ? 0.75 + pul * 0.25 : 0.4;
@@ -483,6 +590,20 @@
       [-0.42, 0.08].forEach((o) => { const x = o * g.tr + sh; D.poly(ctx, [x, -w, x + w * 0.9, 0, x, w, x - w * 0.32, w, x + w * 0.5, 0, x - w * 0.32, -w], c); });
       ctx.restore();
       ring(sl, cw ? 'rgba(255,217,138,0.6)' : 'rgba(233,165,60,0.25)', 1.5, 1.0);
+    });
+  }
+
+  // 자리 바꿈 표시: 나와 아군 사이, 토큰 위에 엇갈린 화살 둘
+  function drawSwapMarks(pul) {
+    const u = E.unit(s, s.active); if (!u) return;
+    L.step.swaps.forEach((sl) => {
+      const m = spos(u.pos + E.delta(u.pos, sl) * 0.5, g.rt), w = g.tr * 0.2;
+      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.a + Math.PI / 2);
+      D.disc(ctx, 0, 0, g.tr * 0.46, P.ink);
+      ctx.beginPath(); ctx.arc(0, 0, g.tr * 0.46, 0, D.TAU); ctx.lineWidth = 1.5; ctx.strokeStyle = P.goldL; ctx.stroke();
+      ctx.globalAlpha = 0.8 + pul * 0.2;
+      [1, -1].forEach((k) => { const y = k * w * 0.62; D.poly(ctx, [-k * w * 1.3, y - w * 0.18, k * w * 0.4, y - w * 0.18, k * w * 0.4, y - w * 0.55, k * w * 1.4, y, k * w * 0.4, y + w * 0.55, k * w * 0.4, y + w * 0.18, -k * w * 1.3, y + w * 0.18], P.goldL); });
+      ctx.restore();
     });
   }
 
@@ -522,6 +643,7 @@
   function frame(ts) {
     if (!running) return;
     now = ts || performance.now();
+    tq = Math.floor(now / FRAME) * FRAME;
     const dt = Math.min(64, now - last); last = now;
     tw = tw.filter((t) => {
       const p = Math.min(1, (now - t.t0) / t.dur);
@@ -529,6 +651,7 @@
       if (p >= 1) { t.o[t.k] = t.to; return false; }
       return true;
     });
+    if (d) stepWalks();
     if (shake > 0) shake *= Math.pow(0.86, dt / 16);
     if (wait > 0) wait -= dt;
     pump();
@@ -567,19 +690,24 @@
       if (b.id === 'b-no') { A.ui(); cancel(); return; }
       if (b.dataset.m) setMode(b.dataset.m);
     });
+    $('b-undo').addEventListener('click', undo);
+    // 위쪽 딱지를 누르면 그 일이 무엇인지 아래 판에 적힌다
+    $('b-chips').addEventListener('click', (ev) => { const c = ev.target.closest('.chip'); if (!c) return; A.init(); A.ui(); sel = null; pv = null; insp = null; tipText = c.dataset.tip; lastSay = c.dataset.tip; renderPanel(); });
+    artP = D.Puppet($('b-art'), { alpha: 0.85 });
     root.addEventListener('resize', resize);
     document.addEventListener('keydown', (ev) => {
       if (!running || !L) return;
       if (ev.key === 'Enter' && sel) { ev.preventDefault(); confirm(); }
       else if (ev.key === 'Escape') cancel();
       else if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
-        const c = mode === 'skill' ? L.skill.targets : L.strike.targets.concat(L.step.targets);
+        const c = mode === 'skill' ? L.skill.targets : L.strike.targets.concat(L.step.targets).filter((x, i, arr) => arr.indexOf(x) === i);
         if (!c.length) return;
         ev.preventDefault();
         const i = sel && sel.slot != null ? c.indexOf(sel.slot) : -1;
         const sl = c[(i + (ev.key === 'ArrowRight' ? 1 : c.length - 1) + (i < 0 && ev.key === 'ArrowLeft' ? 1 : 0)) % c.length];
-        choose({ type: mode === 'skill' ? 'skill' : L.strike.targets.indexOf(sl) >= 0 ? 'strike' : 'step', slot: sl });
+        choose({ type: mode === 'skill' ? 'skill' : typeFor(sl), slot: sl });
       }
+      else if (ev.key === 'z' || ev.key === 'Z') undo();
       else if (ev.key === '1') setMode('strike'); else if (ev.key === '2') setMode('skill'); else if (ev.key === '3') setMode('wait');
     });
   };
@@ -588,7 +716,9 @@
     s = state; enc = encounter; onEnd = o.onEnd; hooks = o.hooks || {};
     theme = D.THEMES[o.theme || 'ember'];
     q = []; fx = []; tw = []; wait = T(700); ended = false; L = null; sel = null; pv = null; th = null; insp = null; banner = null; shake = 0; chain = 0; lastSay = encounter.line || '';
-    now = performance.now(); last = now; tipText = '';
+    now = performance.now(); last = now; tipText = ''; tq = Math.floor(now / FRAME) * FRAME;
+    undoSnap = null; if (s.undoLeft == null) s.undoLeft = 1;
+    if (artP) artP.start();
     $('cutin').classList.remove('on');
     resize(); mirror();
     $('b-hour').textContent = D.ROMAN[encounter.hour % 12] + '시 · ' + encounter.name;
@@ -600,7 +730,8 @@
     if (!running) { running = true; raf = requestAnimationFrame(frame); }
     if (B.fast) { let guard = 0; while (q.length && guard++ < 5000) play(q.shift()); wait = 0; settle(); }
   };
-  B.stop = function () { running = false; cancelAnimationFrame(raf); };
+  B.stop = function () { running = false; cancelAnimationFrame(raf); if (artP) artP.stop(); };
+  B.undo = undo;
   B.resize = resize;
   B.state = () => s;
   B.legal = () => L;

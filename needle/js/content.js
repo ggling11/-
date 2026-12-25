@@ -95,7 +95,7 @@
         desc: '아무 칸이나 하나 고른다. 큰바늘이 그 칸에 닿는 순간 칼이 떨어져 5 피해, 양옆 칸에 1 피해. 그 칸의 적은 움직이기 전에 맞는다. 아군도 맞는다.',
         targets: (s, u) => { const a = []; for (let i = 1; i < 12; i++) a.push(mod(u.pos + i)); return a; },
         area: (s, u, t) => [mod(t - 1), t, mod(t + 1)],
-        run(s, u, t, c) { E.addMark(s, { slot: t, kind: 'kwang', dmg: 5 * c.mult, splash: 1 * c.mult, by: u.id }); },
+        run(s, u, t, c) { E.addMark(s, { slot: t, kind: 'kwang', dmg: 5 * c.mult, splash: 1 * c.mult, by: u.id, hour: c.hour }); },
       },
     },
 
@@ -256,15 +256,63 @@
       enemies: [{ k: 'cog', pos: 11 }, { k: 'rust', pos: 4 }, { k: 'rust', pos: 8 }, { k: 'cuckoo', pos: 0 }] },
     { id: 'swing', hour: 3, kind: 'battle', name: '추의 방', line: '추는 누구 편도 아니다. 세 칸 앞, 세 칸 뒤.',
       hourStart: 8, graspIn: 5, heroes: [3, 6, 10],
+      quirks: [{ rot: 2, k: 'slip', dir: 1 }],
       enemies: [{ k: 'pend', pos: 0 }, { k: 'pend', pos: 7 }, { k: 'rust', pos: 1 }, { k: 'rust', pos: 5 }, { k: 'cog', pos: 8 }] },
     { id: 'tea', hour: 4, kind: 'rest', name: '찻자리', line: '식지 않는 차가 한 주전자. 시간이 멈춘 덕이다.' },
     { id: 'belfry', hour: 5, kind: 'battle', elite: true, name: '종지기', line: '종은 숨을 고른 다음에 운다. 그 사이가 전부다.',
       hourStart: 1, graspIn: 6, heroes: [1, 5, 8],
+      quirks: [{ rot: 3, k: 'slip', dir: 1 }],
       enemies: [{ k: 'bell', pos: 3 }, { k: 'cuckoo', pos: 10 }, { k: 'cuckoo', pos: 6 }, { k: 'cog', pos: 11 }, { k: 'rust', pos: 2 }, { k: 'pend', pos: 9 }] },
     { id: 'lefthand', hour: 6, kind: 'battle', boss: true, name: '왼손', line: '시계를 쥔 손가락은 다섯. 하나씩 편다.',
       hourStart: 3, graspIn: 7, heroes: [4, 6, 9],
       enemies: [{ k: 'index', pos: 11 }, { k: 'middle', pos: 0 }, { k: 'ringf', pos: 1 }, { k: 'pinky', pos: 2 }, { k: 'thumb', pos: 7 }] },
   ];
+
+  /* ================= 시계의 변덕 ================= */
+  // 전투 안에서 정해진 바퀴에 벌어지는 일. 처음부터 보이고, 앞날 미리 보기에도 들어간다.
+  C.quirks = {
+    slip: { name: '문자판 밀림', text: (q) => q.rot + '바퀴째가 시작될 때 문자판이 한 칸 밀린다. 선 것들이 모두 시계 방향으로 한 칸씩 실려 간다. XI에 섰던 이는 XII에서 곧바로 한 번 더 움직인다.' },
+  };
+
+  /* ================= 길에서 만나는 이들 ================= */
+  // 선택지에는 치를 값과 얻을 것을 그대로 적는다. 숨기는 결과는 없다.
+  const sturdiest = (run) => run.party.slice().sort((a, b) => b.hp - a.hp)[0];
+  const freeRelic = (run) => { const pool = shuffled(run, Object.keys(C.relics).filter((k) => run.relics.indexOf(k) < 0)); if (!pool.length) return null; run.relics.push(pool[0]); return pool[0]; };
+  C.quests = {
+    fast: { name: (q) => q.n + '바퀴 안에 끝내기', done: '할멈이 톱니 하나를 굴려 보냈다', failed: '내기에 졌다. 다음 싸움의 손아귀가 한 바퀴 빨리 닫힌다.' },
+    hourkill: { name: () => '정각에 하나 쓰러뜨리기', done: '뻐꾸기가 집을 찾았다. 모두 체력 2 회복.', failed: '뻐꾸기는 아직 길을 못 찾았다.' },
+  };
+  C.npcs = {
+    tinker: {
+      name: '태엽 할멈', icon: 'key',
+      lines: ['저 골목? 세 바퀴면 돼.', '나 젊을 땐 두 바퀴였다.'],
+      choices: [
+        { label: '건다', text: '세 바퀴 안에 끝내면 톱니 하나. 못 끝내면 다음 싸움의 손아귀가 한 바퀴 빨리 닫힌다.', quest: { k: 'fast', n: 3 }, reply: '바늘은 말보다 빨라야지.' },
+        { label: '안 건다', text: '그냥 지나간다.', reply: '겁은 많아 가지고.' },
+      ],
+    },
+    chick: {
+      name: '길 잃은 뻐꾸기', icon: 'chick',
+      lines: ['지금 몇 시야?', '종이 쳐야 집을 찾아. 정각에 하나만 쳐 줘.'],
+      choices: [
+        { label: '쳐 준다', text: '정각에 둔 수로 적을 하나 쓰러뜨리면 모두 체력 2 회복. 못 해도 잃는 것은 없다.', quest: { k: 'hourkill' }, reply: '뻐꾹.' },
+        { label: '바쁘다', text: '그냥 지나간다.', reply: '…뻐꾹.' },
+      ],
+    },
+    sandman: {
+      name: '모래시계 장수', icon: 'glass',
+      lines: ['시간 사려.', '값은 피로 받는다. 깎아 달란 말은 마.'],
+      choices: [
+        { label: '두 바퀴 산다', text: '체력이 가장 많은 아이가 체력 2를 낸다. 이번 싸움의 손아귀가 두 바퀴 늦게 닫힌다.', ok: (run) => sturdiest(run).hp > 2,
+          apply(run) { const p = sturdiest(run); p.hp -= 2; run.graspDelta = (run.graspDelta || 0) + 2; return C.heroes[p.key].name + '의 체력 -2. 손아귀가 두 바퀴 늦춰졌다.'; }, reply: '모래는 거짓말을 안 해.' },
+        { label: '한 살 판다', text: '체력이 가장 많은 아이의 최대 체력 -2. 톱니 하나를 받는다.', ok: (run) => sturdiest(run).max > 3,
+          apply(run) { const p = sturdiest(run); p.max -= 2; p.hp = Math.min(p.hp, p.max); const k = freeRelic(run); return C.heroes[p.key].name + '의 최대 체력 -2.' + (k ? ' 톱니: ' + C.relics[k].name + '.' : ''); }, reply: '젊음이 제일 비싸게 팔려.' },
+        { label: '됐다', text: '그냥 지나간다.', reply: '다음엔 값이 올라.' },
+      ],
+    },
+  };
+  // 어느 시간으로 가는 길에 누가 서 있는가
+  C.roads = { alley: 'tinker', swing: 'chick', belfry: 'sandman' };
 
   /* ================= 톱니 (보상) ================= */
   C.relics = {
@@ -298,19 +346,41 @@
   Run.node = (run) => C.night[run.node];
   Run.battle = function (run) {
     const enc = C.night[run.node];
-    return E.createBattle(enc, run.party, run.relics, (run.seed * 7919 + run.node * 104729) | 0);
+    return E.createBattle(enc, run.party, run.relics, (run.seed * 7919 + run.node * 104729) | 0, { quest: run.quest || null, graspDelta: run.graspDelta || 0 });
+  };
+  // 이번 시간으로 가는 길에 아직 만나지 않은 이가 있으면 그 열쇠를 돌려준다.
+  Run.road = function (run) {
+    const n = C.night[run.node]; if (!n) return null;
+    const k = C.roads[n.id];
+    return k && !(run.roads || {})[n.id] ? k : null;
+  };
+  Run.answer = function (run, key, i) {
+    const n = C.night[run.node], ch = C.npcs[key].choices[i];
+    run.roads = run.roads || {}; run.roads[n.id] = true;
+    let note = '';
+    if (ch.quest) { run.quest = Object.assign({ npc: key }, ch.quest); note = '부탁: ' + C.quests[ch.quest.k].name(ch.quest); }
+    if (ch.apply) note = ch.apply(run) || '';
+    return { reply: ch.reply, note };
   };
   // 전투 결과를 밤에 반영한다. 쓰러진 아이는 체력 1로 다시 선다.
   Run.settle = function (run, s) {
     const st = run.stats;
     st.rot += s.rot; st.dealt += s.stats.dealt; st.taken += s.stats.taken; st.kills += s.stats.kills;
     st.hourActs += s.stats.hourActs; st.bestChain = Math.max(st.bestChain, s.stats.bestChain); st.battles++;
-    if (s.result !== 'won') { run.lost = true; return; }
+    run.notes = [];
+    if (s.result !== 'won') { run.lost = true; run.aged = s.age >= E.AGE_MAX; return; }
     run.party.forEach((p) => {
       const u = s.units.find((x) => x.side === 'hero' && x.kind === p.key);
       p.hp = u && u.alive ? u.hp : 1;
       if (run.relics.indexOf('snack') >= 0) p.hp = Math.min(p.max, p.hp + 1);
     });
+    // 길에서 맡은 부탁과 내기의 끝
+    const q = run.quest; run.quest = null; run.graspDelta = 0;
+    if (q && s.quest) {
+      const ok = s.quest.state === 'done', def = C.quests[q.k];
+      if (q.k === 'fast') { if (ok) { const k = freeRelic(run); run.notes.push(def.done + (k ? ': ' + C.relics[k].name : '') + '.'); } else { run.graspDelta = -1; run.notes.push(def.failed); } }
+      else if (q.k === 'hourkill') { if (ok) run.party.forEach((p) => { p.hp = Math.min(p.max, p.hp + 2); }); run.notes.push(ok ? def.done : def.failed); }
+    }
   };
   Run.next = function (run) { run.node++; if (run.node >= C.night.length) run.done = true; };
   function rnd(run) { const o = { rng: run.rng }; const v = E.rand(o); run.rng = o.rng; return v; }

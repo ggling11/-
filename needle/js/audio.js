@@ -71,6 +71,10 @@
     tick() { tk ^= 1; noise(0.03, { f: tk ? 5200 : 3400, q: 4, v: 0.16 }); tone(tk ? 2100 : 1500, 0.035, { v: 0.05, type: 'square' }); },
     tickBack() { noise(0.03, { f: 2400, q: 5, v: 0.12 }); tone(900, 0.04, { v: 0.05, type: 'square', to: 1500 }); },
     step() { noise(0.07, { f: 900, fto: 500, q: 1.2, v: 0.12 }); },
+    // 차자자작: 발소리 네 번. 초당 열두 장으로 걷는 그림과 박자가 맞는다.
+    patter() { [0, 1, 2, 3].forEach((i) => tone(i % 2 ? 520 : 680, 0.035, { v: 0.09, type: 'square', to: 300, at: i * 0.105 })); },
+    clunk() { tone(120, 0.22, { v: 0.32, to: 55, type: 'triangle' }); tone(880, 0.05, { v: 0.08, type: 'square', at: 0.02 }); tone(660, 0.05, { v: 0.08, type: 'square', at: 0.11 }); },
+    age(n) { [0, 1, 2].forEach((i) => tone(880 / (i + 1) / (n || 1), 0.22, { v: 0.1, type: 'triangle', to: 300 / (i + 1), at: i * 0.12 })); },
     ui() { tone(880, 0.06, { v: 0.07, type: 'triangle' }); },
     select() { tone(660, 0.05, { v: 0.08, type: 'triangle' }); tone(990, 0.08, { v: 0.06, type: 'triangle', at: 0.04 }); },
     deny() { tone(180, 0.12, { v: 0.1, type: 'sawtooth', to: 120 }); },
